@@ -11,8 +11,8 @@ resources:
     cpu: 100m
     memory: 256Mi
   limits:
-    cpu: 250m
-    memory: 384Mi
+    cpu: 500m # Hit 1000m during cluster onboarding. Was consistently at 300m~400m in the long run. 
+    memory: 384Mi # Went up to 1G during cluster scale up. But stabilized at <384 in long run.
 statefulSet:
   enabled: true
   syncer:
