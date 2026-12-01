@@ -46,8 +46,14 @@ k8sServicePort: "{{ .ControlPlaneEndpoint.Port }}"
 kubeProxyReplacement: true
 tunnelProtocol: geneve
 loadBalancer:
-  mode: dsr
+  mode: snat
   dsrDispatch: geneve
+bpf:
+  lbModeAnnotation: true
+  masquerade: true  # Recommended when Cilium replaces kube-proxy
+{{- else }}
+bpf:
+  lbModeAnnotation: true
 {{- end }}
 {{- if eq .Provider "eks" }}
 enableIPv4Masquerade: false

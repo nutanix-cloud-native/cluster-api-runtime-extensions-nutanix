@@ -317,6 +317,249 @@ spec:
                         - provider
                       type: object
                   type: object
+                authentication:
+                  description: |-
+                    Authentication configures API server JWT/OIDC authentication via
+                    the Structured Authentication Configuration file
+                    (apiserver.config.k8s.io/v1, requires Kubernetes >= 1.34).
+                    When unset no authentication file is rendered (no-op). Mutually
+                    exclusive with legacy --oidc-* API server flags.
+                  properties:
+                    jwt:
+                      description: |-
+                        JWT is the ordered list of JWT authenticators. Each entry must have a
+                        unique issuer URL. Order defines the API server evaluation order.
+                      items:
+                        description: |-
+                          JWTAuthenticator is one OIDC/JWT authenticator entry in the
+                          AuthenticationConfiguration file, mirroring apiserver.config.k8s.io/v1.
+                        properties:
+                          claimMappings:
+                            description: ClaimMappings maps token claims to Kubernetes user info attributes.
+                            properties:
+                              extra:
+                                description: Extra maps additional claims to extra user info keys.
+                                items:
+                                  description: ExtraMapping maps a CEL expression result to an extra user-info key.
+                                  properties:
+                                    key:
+                                      description: Key is the extra attribute key (domain-prefix path, lowercase).
+                                      maxLength: 256
+                                      minLength: 1
+                                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*\/[a-z0-9._-]+$
+                                      type: string
+                                      x-kubernetes-validations:
+                                        - message: k8s.io, kubernetes.io, and their subdomains are reserved
+                                          rule: '!(self.split(''/'')[0] in [''k8s.io'', ''kubernetes.io'']) && !self.split(''/'')[0].endsWith(''.k8s.io'') && !self.split(''/'')[0].endsWith(''.kubernetes.io'')'
+                                    valueExpression:
+                                      description: ValueExpression is a CEL expression whose result populates the extra value.
+                                      maxLength: 4096
+                                      minLength: 1
+                                      type: string
+                                  required:
+                                    - key
+                                    - valueExpression
+                                  type: object
+                                maxItems: 32
+                                type: array
+                                x-kubernetes-validations:
+                                  - message: extra mapping keys must be unique
+                                    rule: self.all(a, self.exists_one(b, b.key == a.key))
+                              groups:
+                                description: Groups maps a claim or CEL expression to the groups.
+                                properties:
+                                  claim:
+                                    description: Claim is the JWT claim name to use.
+                                    maxLength: 256
+                                    minLength: 1
+                                    type: string
+                                  expression:
+                                    description: |-
+                                      Expression is a CEL expression evaluated against token claims.
+                                      Mutually exclusive with claim and prefix.
+                                    maxLength: 4096
+                                    minLength: 1
+                                    type: string
+                                  prefix:
+                                    description: |-
+                                      Prefix is prepended to the claim value to prevent clashes with existing names.
+                                      Required when claim is set. An empty string disables prefixing.
+                                      "-" is a literal prefix. Mutually exclusive with expression.
+                                    maxLength: 256
+                                    type: string
+                                type: object
+                                x-kubernetes-validations:
+                                  - message: set either expression, or claim and prefix; prefix may be an empty string to disable prefixing
+                                    rule: (has(self.expression) && !has(self.claim) && !has(self.prefix)) || (has(self.claim) && has(self.prefix) && !has(self.expression))
+                              uid:
+                                description: UID maps a claim or CEL expression to the UID.
+                                properties:
+                                  claim:
+                                    description: Claim is the JWT claim name to use.
+                                    maxLength: 256
+                                    minLength: 1
+                                    type: string
+                                  expression:
+                                    description: Expression is a CEL expression evaluated against token claims.
+                                    maxLength: 4096
+                                    minLength: 1
+                                    type: string
+                                type: object
+                                x-kubernetes-validations:
+                                  - message: set either claim or expression
+                                    rule: (has(self.claim) && !has(self.expression)) || (!has(self.claim) && has(self.expression))
+                              username:
+                                description: Username maps a claim or CEL expression to the username.
+                                properties:
+                                  claim:
+                                    description: Claim is the JWT claim name to use.
+                                    maxLength: 256
+                                    minLength: 1
+                                    type: string
+                                  expression:
+                                    description: |-
+                                      Expression is a CEL expression evaluated against token claims.
+                                      Mutually exclusive with claim and prefix.
+                                    maxLength: 4096
+                                    minLength: 1
+                                    type: string
+                                  prefix:
+                                    description: |-
+                                      Prefix is prepended to the claim value to prevent clashes with existing names.
+                                      Required when claim is set. An empty string disables prefixing.
+                                      "-" is a literal prefix. Mutually exclusive with expression.
+                                    maxLength: 256
+                                    type: string
+                                type: object
+                                x-kubernetes-validations:
+                                  - message: set either expression, or claim and prefix; prefix may be an empty string to disable prefixing
+                                    rule: (has(self.expression) && !has(self.claim) && !has(self.prefix)) || (has(self.claim) && has(self.prefix) && !has(self.expression))
+                            required:
+                              - username
+                            type: object
+                          claimValidationRules:
+                            description: ClaimValidationRules are applied after OIDC signature/issuer validation.
+                            items:
+                              description: ClaimValidationRule is one validation rule for token claims.
+                              properties:
+                                claim:
+                                  description: Claim is the required claim name.
+                                  maxLength: 256
+                                  minLength: 1
+                                  type: string
+                                expression:
+                                  description: Expression is a CEL validation expression.
+                                  maxLength: 4096
+                                  minLength: 1
+                                  type: string
+                                message:
+                                  description: Message customizes the error when expression returns false.
+                                  maxLength: 1024
+                                  minLength: 1
+                                  type: string
+                                requiredValue:
+                                  description: RequiredValue is the required value for the claim.
+                                  maxLength: 1024
+                                  minLength: 1
+                                  type: string
+                              type: object
+                              x-kubernetes-validations:
+                                - message: claimValidationRules entry must be either {claim + requiredValue} or {expression + optional message}
+                                  rule: (has(self.claim) && has(self.requiredValue) && !has(self.expression) && !has(self.message)) || (!has(self.claim) && !has(self.requiredValue) && has(self.expression))
+                            maxItems: 32
+                            type: array
+                          issuer:
+                            description: Issuer holds OIDC provider connection settings.
+                            properties:
+                              audienceMatchPolicy:
+                                description: |-
+                                  AudienceMatchPolicy defines how audiences matches the aud claim.
+                                  Valid values are \"\" (default, single-audience semantics) or MatchAny.
+                                  MatchAny is required when more than one audience is set.
+                                enum:
+                                  - ""
+                                  - MatchAny
+                                type: string
+                              audiences:
+                                description: Audiences is the set of acceptable audiences the JWT must be issued to.
+                                items:
+                                  maxLength: 256
+                                  minLength: 1
+                                  type: string
+                                maxItems: 32
+                                minItems: 1
+                                type: array
+                                uniqueItems: true
+                              certificateAuthority:
+                                description: |-
+                                  CertificateAuthority contains PEM-encoded CA certificates for
+                                  validating the OIDC discovery connection.
+                                maxLength: 65536
+                                minLength: 1
+                                type: string
+                              discoveryURL:
+                                description: |-
+                                  DiscoveryURL overrides the OIDC discovery URL.
+                                  If set, discovery is fetched from this exact value instead of
+                                  {url}/.well-known/openid-configuration.
+                                maxLength: 2048
+                                minLength: 9
+                                pattern: ^https://[^/?#\s]+(/[^\s?#]*)?$
+                                type: string
+                              url:
+                                description: |-
+                                  URL is the OIDC issuer URL (must be https:// without query or fragment).
+                                  Must match the iss claim in presented JWTs.
+                                maxLength: 2048
+                                minLength: 9
+                                pattern: ^https://[^/?#\s]+(/[^\s?#]*)?$
+                                type: string
+                            required:
+                              - audiences
+                              - url
+                            type: object
+                            x-kubernetes-validations:
+                              - message: audienceMatchPolicy must be MatchAny when more than one audience is set
+                                rule: size(self.audiences) <= 1 || (has(self.audienceMatchPolicy) && self.audienceMatchPolicy == 'MatchAny')
+                              - message: discoveryURL must differ from url
+                                rule: '!has(self.discoveryURL) || !(self.discoveryURL == self.url || self.discoveryURL == self.url + ''/'' || self.discoveryURL + ''/'' == self.url)'
+                          userValidationRules:
+                            description: |-
+                              UserValidationRules are applied to the final user info before
+                              completing authentication.
+                            items:
+                              description: UserValidationRule validates final user info via CEL.
+                              properties:
+                                expression:
+                                  description: Expression is a CEL expression evaluated against the user object.
+                                  maxLength: 4096
+                                  minLength: 1
+                                  type: string
+                                message:
+                                  description: Message customizes the error when expression returns false.
+                                  maxLength: 1024
+                                  minLength: 1
+                                  type: string
+                              required:
+                                - expression
+                              type: object
+                            maxItems: 32
+                            type: array
+                        required:
+                          - claimMappings
+                          - issuer
+                        type: object
+                      maxItems: 32
+                      minItems: 1
+                      type: array
+                  required:
+                    - jwt
+                  type: object
+                  x-kubernetes-validations:
+                    - message: issuer URLs must be unique across jwt authenticators
+                      rule: self.jwt.all(a, self.jwt.exists_one(b, b.issuer.url == a.issuer.url))
+                    - message: issuer discoveryURLs must be unique across jwt authenticators
+                      rule: self.jwt.all(a, !has(a.issuer.discoveryURL) || self.jwt.exists_one(b, has(b.issuer.discoveryURL) && b.issuer.discoveryURL == a.issuer.discoveryURL))
                 controlPlane:
                   description: DockerControlPlaneSpec defines the desired state of the control plane for a Docker cluster.
                   properties:
@@ -957,6 +1200,72 @@ spec:
                       minLength: 1
                       type: string
                   type: object
+                serviceAccountIssuer:
+                  description: |-
+                    ServiceAccountIssuer configures the API server's ServiceAccount token issuer.
+                    When unset, no issuer flags are set (API server uses kubeadm defaults).
+                  properties:
+                    audiences:
+                      description: |-
+                        Audiences is an optional list of audiences tokens are bound to.
+                        Entries must not contain whitespace, commas, or double quotes because
+                        kube-apiserver parses --api-audiences as CSV via pflag.StringSlice.
+                        When set, rendered as comma-joined --api-audiences sorted alphabetically.
+                        When absent, --api-audiences is not set (API server defaults to issuer URL).
+                        Warning: setting audiences to only external values (such as sts.amazonaws.com) without
+                        keeping the cluster's in-cluster API audience (issuer or https://kubernetes.default.svc.<serviceDomain>),
+                        or removing a previously accepted audience, causes the API server to reject existing
+                        in-cluster ServiceAccount tokens bound to the omitted audience until refreshed.
+                      items:
+                        maxLength: 253
+                        minLength: 1
+                        pattern: ^[^\s,"]+$
+                        type: string
+                      maxItems: 50
+                      type: array
+                      uniqueItems: true
+                    issuer:
+                      description: |-
+                        Issuer is the identifier asserted in ServiceAccount JWT iss claims.
+                        Must be an https:// URL with a non-empty hostname and without userinfo, query, or fragment.
+                        Triggers --service-account-issuer.
+                      format: uri
+                      maxLength: 2048
+                      minLength: 9
+                      pattern: ^https://[^/?#@\s]+(/[^\s?#]*)?$
+                      type: string
+                      x-kubernetes-validations:
+                        - message: must be a valid https URL with a non-empty hostname and valid port
+                          rule: isURL(self) && url(self).getHostname() != '' && (url(self).getPort() == '' || (int(url(self).getPort()) >= 1 && int(url(self).getPort()) <= 65535))
+                    jwksURI:
+                      description: |-
+                        JWKSURI overrides the JWKS URI advertised in the OIDC discovery document.
+                        When set, must be an https:// URL with a non-empty hostname and without userinfo or fragment
+                        (query parameters are permitted per OpenID Connect Discovery 1.0 Section 3).
+                        Triggers --service-account-jwks-uri.
+                      format: uri
+                      maxLength: 2048
+                      minLength: 9
+                      pattern: ^https://[^/?#@\s]+(/[^\s?#]*)?(\?[^\s#]*)?$
+                      type: string
+                      x-kubernetes-validations:
+                        - message: must be a valid https URL with a non-empty hostname and valid port
+                          rule: isURL(self) && url(self).getHostname() != '' && (url(self).getPort() == '' || (int(url(self).getPort()) >= 1 && int(url(self).getPort()) <= 65535))
+                    maxTokenExpiration:
+                      description: |-
+                        MaxTokenExpiration is the maximum lifetime for ServiceAccount tokens.
+                        Must be between 1h and 1193046h28m16s (2^32 seconds), matching kube-apiserver validation.
+                        Note that kube-apiserver enables --service-account-extend-token-expiration=true by default,
+                        which extends default admission-injected Pod projected tokens up to 1 year unless the Pod's
+                        serviceAccountToken projection sets expirationSeconds explicitly.
+                        When set, triggers --service-account-max-token-expiration.
+                      type: string
+                      x-kubernetes-validations:
+                        - message: must be between 1h and 1193046h28m16s (2^32s)
+                          rule: duration(self) >= duration('1h') && duration(self) <= duration('1193046h28m16s')
+                  required:
+                    - issuer
+                  type: object
                 users:
                   items:
                     description: User defines the input for a generated user in cloud-init.
@@ -1000,6 +1309,9 @@ spec:
                   maxItems: 32
                   type: array
               type: object
+              x-kubernetes-validations:
+                - message: serviceAccountIssuer.issuer must not overlap with any authentication.jwt issuer.url
+                  rule: '!has(self.authentication) || !has(self.serviceAccountIssuer) || self.authentication.jwt.all(j, j.issuer.url != self.serviceAccountIssuer.issuer)'
           type: object
       served: true
       storage: true

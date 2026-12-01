@@ -80,6 +80,9 @@ func TestNutanixChecker_Init(t *testing.T) {
 		},
 		filesNFSv4ChecksFactory: func(cd *checkDependencies) []preflight.Check {
 			return record("filesNFSv4")
+    },
+		flowNetworkSecurityDSRToSNATCheckerFactory: func(cd *checkDependencies) []preflight.Check {
+			return record("flowNetworkSecurityDSRToSNAT")
 		},
 	}
 
@@ -98,6 +101,7 @@ func TestNutanixChecker_Init(t *testing.T) {
 		"controlPlaneEndpoint",
 		"metro",
 		"filesNFSv4",
+		"flowNetworkSecurityDSRToSNAT",
 	}, calls[3:])
 }
 
@@ -212,6 +216,9 @@ func TestNutanixChecker_PrismCentralVersionGating(t *testing.T) {
 					return nil
 				},
 				filesNFSv4ChecksFactory: func(cd *checkDependencies) []preflight.Check {
+					return nil
+				},
+				flowNetworkSecurityDSRToSNATCheckerFactory: func(cd *checkDependencies) []preflight.Check {
 					return nil
 				},
 			}

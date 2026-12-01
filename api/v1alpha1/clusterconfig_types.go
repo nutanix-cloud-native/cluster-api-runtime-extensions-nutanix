@@ -258,6 +258,7 @@ func (s KubeadmClusterConfig) VariableSchema() clusterv1.VariableSchema { //noli
 }
 
 // KubeadmConfigSpec defines configuration that can be set when using kubeadm to bootstrap the cluster.
+// +kubebuilder:validation:XValidation:rule="!has(self.authentication) || !has(self.serviceAccountIssuer) || self.authentication.jwt.all(j, j.issuer.url != self.serviceAccountIssuer.issuer)",message="serviceAccountIssuer.issuer must not overlap with any authentication.jwt issuer.url"
 type KubeadmClusterConfigSpec struct {
 	// Sets the Kubernetes image repository used for the KubeadmControlPlane.
 	// +kubebuilder:validation:Optional
@@ -285,11 +286,24 @@ type KubeadmClusterConfigSpec struct {
 	// +kubebuilder:validation:Minimum=0
 	MaxParallelImagePullsPerNode *int32 `json:"maxParallelImagePullsPerNode,omitempty"`
 
+	// Authentication configures API server JWT/OIDC authentication via
+	// the Structured Authentication Configuration file
+	// (apiserver.config.k8s.io/v1, requires Kubernetes >= 1.34).
+	// When unset no authentication file is rendered (no-op). Mutually
+	// exclusive with legacy --oidc-* API server flags.
+	// +kubebuilder:validation:Optional
+	Authentication *Authentication `json:"authentication,omitempty"`
+
 	// PodSecurityAdmission configures the PodSecurity admission plugin
 	// with cluster-wide defaults.
 	// When not specified, no PodSecurity admission configuration is applied.
 	// +kubebuilder:validation:Optional
 	PodSecurityAdmission *PodSecurityAdmission `json:"podSecurityAdmission,omitempty"`
+
+	// ServiceAccountIssuer configures the API server's ServiceAccount token issuer.
+	// When unset, no issuer flags are set (API server uses kubeadm defaults).
+	// +kubebuilder:validation:Optional
+	ServiceAccountIssuer *ServiceAccountIssuer `json:"serviceAccountIssuer,omitempty"`
 }
 
 // +kubebuilder:object:root=true

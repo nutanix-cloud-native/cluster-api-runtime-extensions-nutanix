@@ -20,17 +20,18 @@ import (
 )
 
 var Checker = &nutanixChecker{
-	configurationCheckFactory:             newConfigurationCheck,
-	credentialsCheckFactory:               newCredentialsCheck,
-	prismCentralVersionCheckFactory:       newPrismCentralVersionCheck,
-	failureDomainCheckFactory:             newFailureDomainChecks,
-	vmImageChecksFactory:                  newVMImageChecks,
-	vmImageKubernetesVersionChecksFactory: newVMImageKubernetesVersionChecks,
-	cidrValidationChecksFactory:           newCIDRValidationChecks,
-	storageContainerChecksFactory:         newStorageContainerChecks,
-	controlPlaneEndpointChecksFactory:     newControlPlaneEndpointChecks,
-	metroChecksFactory:                    newMetroChecks,
-	filesNFSv4ChecksFactory:               newFilesNFSv4Checks,
+	configurationCheckFactory:                  newConfigurationCheck,
+	credentialsCheckFactory:                    newCredentialsCheck,
+	prismCentralVersionCheckFactory:            newPrismCentralVersionCheck,
+	failureDomainCheckFactory:                  newFailureDomainChecks,
+	vmImageChecksFactory:                       newVMImageChecks,
+	vmImageKubernetesVersionChecksFactory:      newVMImageKubernetesVersionChecks,
+	cidrValidationChecksFactory:                newCIDRValidationChecks,
+	storageContainerChecksFactory:              newStorageContainerChecks,
+	controlPlaneEndpointChecksFactory:          newControlPlaneEndpointChecks,
+	metroChecksFactory:                         newMetroChecks,
+	flowNetworkSecurityDSRToSNATCheckerFactory: newFlowNetworkSecurityDSRToSNATChecker,
+  filesNFSv4ChecksFactory:                    newFilesNFSv4Checks,
 }
 
 type nutanixChecker struct {
@@ -82,6 +83,9 @@ type nutanixChecker struct {
 	) []preflight.Check
 
 	filesNFSv4ChecksFactory func(
+		cd *checkDependencies,
+	) []preflight.Check
+	flowNetworkSecurityDSRToSNATCheckerFactory func(
 		cd *checkDependencies,
 	) []preflight.Check
 }
@@ -139,6 +143,7 @@ func (n *nutanixChecker) Init(
 		n.controlPlaneEndpointChecksFactory(cd),
 		n.metroChecksFactory(cd),
 		n.filesNFSv4ChecksFactory(cd),
+		n.flowNetworkSecurityDSRToSNATCheckerFactory(cd),
 	)
 
 	return checks
