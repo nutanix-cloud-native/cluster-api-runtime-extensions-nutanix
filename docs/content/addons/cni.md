@@ -278,8 +278,8 @@ CNI (`Cilium`, `Calico`, or `Flow`) across all supported infrastructure provider
 Multus uses the `HelmAddon` strategy exclusively (`ClusterResourceSet` is not supported, though the primary CNI itself
 may use either `HelmAddon` or `ClusterResourceSet`).
 
-Generated quick-start cluster manifests pre-populate `multus: {}` under `addons.cni`. Remove the `multus` field from
-the cluster manifest before creating the cluster if you do not want Multus deployed.
+Generated `HelmAddon` quick-start cluster manifests pre-populate `multus: {}` under `addons.cni`. Remove the `multus`
+field from the cluster manifest before creating the cluster if you do not want Multus deployed.
 
 ### Multus Example
 

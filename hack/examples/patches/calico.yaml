@@ -5,4 +5,3 @@
   path: "/spec/topology/variables/0/value/addons/cni"
   value:
     provider: Calico
-    multus: {}

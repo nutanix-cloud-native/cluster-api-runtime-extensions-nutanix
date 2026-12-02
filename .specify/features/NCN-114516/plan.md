@@ -9,7 +9,7 @@
 
 ## Summary
 
-Expose Multus as an opt-in meta-CNI addon under `clusterConfig.addons.cni.multus` across all providers (AWS, Docker, EKS, Nutanix) by extracting `GenericCNI` in `api/v1alpha1/addon_types.go` and defining `Multus` with `Strategy` (`HelmAddon`) plus inlined `AddonConfig` (`values.sourceRef`). Update `MultusHandler` to deploy Multus on any provider when `addons.cni.multus` is set, reconcile existing `multus-<cluster-uuid>` `HelmChartProxy` resources on upgrade when `addons.cni.multus` is unset (without mutating `Cluster` specs), automatically populate `daemonConfig.readinessIndicatorFile` when custom `values.sourceRef` ConfigMaps omit it, wire missing `--cni.multus.helm-addon.default-values-template-configmap-name` flags, remove dead `volumes`/`volumeMounts` blocks from `addons/cni/multus/values-template.yaml`, pre-populate `multus: {}` in CNI example patches, add Multus e2e readiness checks, and document the feature in `docs/content/addons/cni.md`.
+Expose Multus as an opt-in meta-CNI addon under `clusterConfig.addons.cni.multus` across all providers (AWS, Docker, EKS, Nutanix) by extracting `GenericCNI` in `api/v1alpha1/addon_types.go` and defining `Multus` with `Strategy` (`HelmAddon`) plus inlined `AddonConfig` (`values.sourceRef`). Update `MultusHandler` to deploy Multus on any provider when `addons.cni.multus` is set (marking opted-in `HelmChartProxy` objects with `caren.nutanix.com/multus-opt-in: "true"`), skip reconciliation when `addons.cni.multus` is removed day-2 while continuing to reconcile unmarked legacy Nutanix/EKS `multus-<cluster-uuid>` `HelmChartProxy` resources on upgrade without mutating `Cluster` specs, automatically populate `daemonConfig.readinessIndicatorFile` when custom `values.sourceRef` ConfigMaps omit it, enforce `cni.exclusive: false` in `AdvancedCiliumConfigurationValidator` when custom Cilium values are combined with `addons.cni.multus`, wire missing `--cni.multus.helm-addon.default-values-template-configmap-name` flags, remove dead `volumes`/`volumeMounts` blocks from `addons/cni/multus/values-template.yaml`, pre-populate `multus: {}` in `helm-addon` and EKS quick-start overlays (leaving `crs` overlays to exercise default opt-out), add Multus opt-in and opt-out e2e assertions, and document the feature in `docs/content/addons/cni.md`.
 
 ## Technical Context
 
@@ -56,14 +56,18 @@ api/v1alpha1/
 pkg/handlers/lifecycle/
 ├── handlers.go                         # MODIFY: wire h.multusConfig.AddFlags("cni.multus", flagSet)
 ├── addons/
-│   └── helmaddon.go                    # MODIFY: add DefaultValuesTemplateConfigMapName() getter on HelmAddonConfig
+│   └── helmaddon.go                    # MODIFY: add DefaultValuesTemplateConfigMapName() and WithAnnotations()
 └── cni/
     ├── variables_test.go               # MODIFY: add Multus variable validation cases + EKS coverage
     └── multus/
         ├── doc.go                      # MODIFY: update package doc for opt-in Multus addon
-        ├── handler.go                  # MODIFY: all-provider opt-in, existing-HCP upgrade check, custom values.sourceRef + OwnerRef
+        ├── handler.go                  # MODIFY: all-provider opt-in, opt-in annotation vs legacy Nutanix/EKS upgrade check, custom values.sourceRef + OwnerRef
         ├── template.go                 # MODIFY: template + ensureReadinessIndicatorFile YAML injection
-        └── handler_test.go             # CREATE: testify unit tests for handler, flags, and template logic
+        └── handler_test.go             # CREATE: testify unit tests for handler, day-2 opt-out, flags, and template logic
+
+pkg/webhook/cluster/
+├── cilium_configuration_validator.go      # MODIFY: require cni.exclusive: false when addons.cni.multus is enabled
+└── cilium_configuration_validator_test.go # MODIFY: Ginkgo specs for Cilium custom values + Multus validation
 
 charts/cluster-api-runtime-extensions-nutanix/
 ├── addons/cni/multus/
@@ -72,17 +76,18 @@ charts/cluster-api-runtime-extensions-nutanix/
 │   └── deployment.yaml                 # MODIFY: pass --cni.multus.helm-addon.default-values-template-configmap-name
 └── defaultclusterclasses/*.yaml        # GENERATED via make examples.sync (DiscoverVariables unchanged in ClusterClass definitions)
 
-hack/examples/patches/
-├── cilium.yaml                         # MODIFY: add multus: {}
-├── calico.yaml                         # MODIFY: add multus: {}
-├── nutanix-flow.yaml                   # MODIFY: add multus: {}
-└── eks/
-    └── initialize-variables.yaml       # MODIFY: add multus: {}
+hack/examples/
+├── overlays/clusters/**/helm-addon/kustomization.yaml.tmpl # MODIFY: reference patches/multus.yaml
+└── patches/
+    ├── multus.yaml                     # CREATE: add multus: {} under addons.cni for helm-addon overlays
+    ├── nutanix-flow.yaml               # MODIFY: add multus: {}
+    └── eks/
+        └── initialize-variables.yaml   # MODIFY: add multus: {}
 
 examples/                               # GENERATED via make examples.sync
 
 test/e2e/
-└── cni_helpers.go                      # MODIFY: wait for multus HelmReleaseProxy and DaemonSet when CNI.Multus != nil
+└── cni_helpers.go                      # MODIFY: wait for multus when CNI.Multus != nil; assert absent when CNI.Multus == nil
 
 docs/content/addons/
 └── cni.md                              # MODIFY: add Multus configuration, custom values, and opt-out/day-2 docs

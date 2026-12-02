@@ -1,0 +1,6 @@
+# Copyright 2026 Nutanix. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+- op: add
+  path: "/spec/topology/variables/0/value/addons/cni/multus"
+  value: {}

@@ -12,12 +12,14 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	appsv1 "k8s.io/api/apps/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	crsv1 "sigs.k8s.io/cluster-api/api/addons/v1beta2"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/cluster-api/test/framework"
 
+	helmaddonsv1 "github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/api/external/sigs.k8s.io/cluster-api-addon-provider-helm/api/v1alpha1"
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/api/v1alpha1"
 )
 
@@ -26,6 +28,7 @@ const (
 	calicoSystemNamespace  = "calico-system"
 	flowCNISystemNamespace = "flow-cni-system"
 	ovnKubernetesNamespace = "ovn-kubernetes"
+	multusName             = "multus"
 )
 
 type WaitForCNIToBeReadyInWorkloadClusterInput struct {
@@ -108,7 +111,53 @@ func WaitForCNIToBeReadyInWorkloadCluster(
 				helmReleaseIntervals: input.HelmReleaseIntervals,
 			},
 		)
+	} else {
+		assertMultusNotDeployedInWorkloadCluster(ctx, input.ClusterProxy, input.WorkloadCluster)
 	}
+}
+
+func assertMultusNotDeployedInWorkloadCluster(
+	ctx context.Context,
+	clusterProxy framework.ClusterProxy,
+	workloadCluster *clusterv1.Cluster,
+) {
+	hcpName := fmt.Sprintf(
+		"%s-%s",
+		multusName,
+		workloadCluster.Annotations[v1alpha1.ClusterUUIDAnnotationKey],
+	)
+	err := clusterProxy.GetClient().Get(
+		ctx,
+		types.NamespacedName{
+			Name:      hcpName,
+			Namespace: workloadCluster.Namespace,
+		},
+		&helmaddonsv1.HelmChartProxy{},
+	)
+	Expect(apierrors.IsNotFound(err)).To(
+		BeTrue(),
+		"expected no multus HelmChartProxy %s/%s when addons.cni.multus is unset, got err=%v",
+		workloadCluster.Namespace,
+		hcpName,
+		err,
+	)
+
+	workloadClusterClient := clusterProxy.GetWorkloadCluster(
+		ctx, workloadCluster.Namespace, workloadCluster.Name,
+	).GetClient()
+	err = workloadClusterClient.Get(
+		ctx,
+		types.NamespacedName{
+			Name:      multusName,
+			Namespace: metav1.NamespaceSystem,
+		},
+		&appsv1.DaemonSet{},
+	)
+	Expect(apierrors.IsNotFound(err)).To(
+		BeTrue(),
+		"expected no kube-system/multus DaemonSet when addons.cni.multus is unset, got err=%v",
+		err,
+	)
 }
 
 type waitForMultusToBeReadyInWorkloadClusterInput struct {
@@ -130,7 +179,7 @@ func waitForMultusToBeReadyInWorkloadCluster(
 			WaitForHelmReleaseProxyReadyForClusterInput{
 				GetLister:       input.clusterProxy.GetClient(),
 				Cluster:         input.workloadCluster,
-				HelmReleaseName: "multus",
+				HelmReleaseName: multusName,
 			},
 			input.helmReleaseIntervals...,
 		)
@@ -151,7 +200,7 @@ func waitForMultusToBeReadyInWorkloadCluster(
 		Getter: workloadClusterClient,
 		DaemonSet: &appsv1.DaemonSet{
 			ObjectMeta: metav1.ObjectMeta{
-				Name:      "multus",
+				Name:      multusName,
 				Namespace: metav1.NamespaceSystem,
 			},
 		},
