@@ -65,17 +65,16 @@ func (s *ServiceLoadBalancerGC) BeforeClusterDelete(
 		log.Error(err, "Failed to get cluster with status for Service LB GC decision, will retry")
 		resp.SetStatus(runtimehooksv1.ResponseStatusFailure)
 		resp.SetMessage(fmt.Sprintf("failed to get cluster with status: %v", err))
-		resp.SetRetryAfterSeconds(5)
 		return
 	}
 
 	shouldDelete, err := shouldDeleteServicesWithLoadBalancer(clusterWithStatus)
 	if err != nil {
-		resp.Status = runtimehooksv1.ResponseStatusFailure
-		resp.Message = fmt.Sprintf(
+		resp.SetStatus(runtimehooksv1.ResponseStatusFailure)
+		resp.SetMessage(fmt.Sprintf(
 			"error determining if Services of type LoadBalancer should be deleted: %v",
 			err,
-		)
+		))
 		return
 	}
 
@@ -91,11 +90,11 @@ func (s *ServiceLoadBalancerGC) BeforeClusterDelete(
 		clusterKey,
 	)
 	if err != nil {
-		resp.Status = runtimehooksv1.ResponseStatusFailure
-		resp.Message = fmt.Sprintf(
+		resp.SetStatus(runtimehooksv1.ResponseStatusFailure)
+		resp.SetMessage(fmt.Sprintf(
 			"error creating remote cluster client: %v",
 			err,
-		)
+		))
 		return
 	}
 
@@ -104,9 +103,10 @@ func (s *ServiceLoadBalancerGC) BeforeClusterDelete(
 	case errors.Is(err, ErrFailedToDeleteService):
 		resp.SetStatus(runtimehooksv1.ResponseStatusFailure)
 		resp.SetMessage(err.Error())
-		resp.SetRetryAfterSeconds(5)
+	// CAPI's RetryResponseObject contract uses ResponseStatusSuccess with RetryAfterSeconds > 0
+	// to block cluster deletion and requeue cleanly while LoadBalancer Services finish deleting.
 	case errors.Is(err, ErrServicesStillExist):
-		resp.SetStatus(runtimehooksv1.ResponseStatusFailure)
+		resp.SetStatus(runtimehooksv1.ResponseStatusSuccess)
 		resp.SetMessage(err.Error())
 		resp.SetRetryAfterSeconds(5)
 	default:
