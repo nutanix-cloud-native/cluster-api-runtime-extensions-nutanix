@@ -21,6 +21,7 @@ import (
 	commonhandlers "github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/common/pkg/capi/clustertopology/handlers"
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/common/pkg/capi/clustertopology/handlers/lifecycle"
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/common/pkg/capi/clustertopology/variables"
+	capiutils "github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/common/pkg/capi/utils"
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/pkg/handlers/lifecycle/addons"
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/pkg/handlers/lifecycle/config"
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/pkg/handlers/options"
@@ -30,6 +31,7 @@ import (
 const (
 	defaultMultusReleaseName = "multus"
 	defaultMultusNamespace   = metav1.NamespaceSystem
+	multusOptInAnnotationKey = v1alpha1.APIGroup + "/multus-opt-in"
 )
 
 type MultusConfig struct {
@@ -138,9 +140,13 @@ func (m *MultusHandler) apply(
 	helmValuesSourceRefName := m.config.helmAddonConfig.DefaultValuesTemplateConfigMapName()
 
 	if cniVar.Multus == nil {
-		// Pre-existing Nutanix and EKS clusters created before Multus became opt-in have an
-		// existing multus-<cluster-uuid> HelmChartProxy without cni.multus in clusterConfig.
-		// Reconcile it during upgrades without mutating Cluster.spec so GitOps sync stays clean.
+		// Only Nutanix and EKS clusters auto-deployed Multus prior to addons.cni.multus.
+		provider := capiutils.GetProvider(cluster)
+		if provider != "eks" && provider != "nutanix" {
+			log.V(5).Info("Multus is not enabled in cluster config. Skipping Multus deployment.")
+			return
+		}
+
 		clusterUUID := cluster.Annotations[v1alpha1.ClusterUUIDAnnotationKey]
 		if clusterUUID == "" {
 			log.V(5).Info("Multus is not enabled in cluster config. Skipping Multus deployment.")
@@ -160,6 +166,15 @@ func (m *MultusHandler) apply(
 			log.Error(err, "failed to check for existing Multus HelmChartProxy", "helmChartProxy", hcpKey)
 			resp.SetStatus(runtimehooksv1.ResponseStatusFailure)
 			resp.SetMessage(fmt.Sprintf("failed to check for existing Multus HelmChartProxy: %v", err))
+			return
+		}
+
+		if existingHCP.Annotations[multusOptInAnnotationKey] == "true" {
+			log.Info(
+				"addons.cni.multus was removed from an opted-in cluster; skipping Multus reconciliation",
+				"helmChartProxy",
+				hcpKey,
+			)
 			return
 		}
 
@@ -232,6 +247,11 @@ func (m *MultusHandler) apply(
 	).
 		WithValueTemplater(templateValuesFunc(cniVar)).
 		WithDefaultWaiter()
+	if cniVar.Multus != nil {
+		strategy = strategy.WithAnnotations(map[string]string{
+			multusOptInAnnotationKey: "true",
+		})
+	}
 
 	if err := strategy.Apply(ctx, cluster, targetNamespace, log); err != nil {
 		log.Error(err, "failed to deploy Multus")

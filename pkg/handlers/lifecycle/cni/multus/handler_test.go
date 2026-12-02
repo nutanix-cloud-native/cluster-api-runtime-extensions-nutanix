@@ -149,6 +149,7 @@ func TestMultusHandler_OptInAcrossProvidersAndCNIs(t *testing.T) {
 			assert.Equal(t, "0.1.1", hcp.Spec.Version)
 			assert.Equal(t, "multus", hcp.Spec.ReleaseName)
 			assert.Equal(t, metav1.NamespaceSystem, hcp.Spec.ReleaseNamespace)
+			assert.Equal(t, "true", hcp.Annotations["caren.nutanix.com/multus-opt-in"])
 
 			var values map[string]any
 			require.NoError(t, yaml.Unmarshal([]byte(hcp.Spec.ValuesTemplate), &values))
@@ -200,53 +201,181 @@ func TestMultusHandler_SkipsWhenOptedOutAndNoExistingRelease(t *testing.T) {
 func TestMultusHandler_ReconcilesPreExistingMultusOnUpgradeWithoutMutatingCluster(t *testing.T) {
 	t.Parallel()
 
-	cluster := newTestCluster("nutanix", &v1alpha1.CNI{
-		Provider: v1alpha1.CNIProviderCilium,
-		GenericCNI: v1alpha1.GenericCNI{
-			Strategy: v1alpha1.AddonStrategyHelmAddon,
-			// Multus intentionally nil to simulate a pre-existing cluster created before opt-in Multus.
-		},
-	})
-	originalClusterVars := append([]clusterv1.ClusterVariable(nil), cluster.Spec.Topology.Variables...)
+	for _, provider := range []string{"nutanix", "eks"} {
+		t.Run(provider, func(t *testing.T) {
+			t.Parallel()
 
-	existingHCP := &caaphv1.HelmChartProxy{
-		ObjectMeta: metav1.ObjectMeta{
-			Namespace: testClusterNamespace,
-			Name:      "multus-" + testClusterUUID,
-		},
-		Spec: caaphv1.HelmChartProxySpec{
-			ChartName:        "multus",
-			ReleaseName:      "multus",
-			ReleaseNamespace: metav1.NamespaceSystem,
-			Version:          "0.1.0",
-		},
+			cluster := newTestCluster(provider, &v1alpha1.CNI{
+				Provider: v1alpha1.CNIProviderCilium,
+				GenericCNI: v1alpha1.GenericCNI{
+					Strategy: v1alpha1.AddonStrategyHelmAddon,
+				},
+			})
+			originalClusterVars := append([]clusterv1.ClusterVariable(nil), cluster.Spec.Topology.Variables...)
+
+			existingHCP := &caaphv1.HelmChartProxy{
+				ObjectMeta: metav1.ObjectMeta{
+					Namespace: testClusterNamespace,
+					Name:      "multus-" + testClusterUUID,
+				},
+				Spec: caaphv1.HelmChartProxySpec{
+					ChartName:        "multus",
+					ReleaseName:      "multus",
+					ReleaseNamespace: metav1.NamespaceSystem,
+					Version:          "0.1.0",
+				},
+			}
+
+			cl, handler := newTestHandler(t, cluster, existingHCP)
+			resp := &runtimehooksv1.BeforeClusterUpgradeResponse{}
+			handler.BeforeClusterUpgrade(
+				t.Context(),
+				&runtimehooksv1.BeforeClusterUpgradeRequest{Cluster: *cluster},
+				resp,
+			)
+
+			require.Equal(t, runtimehooksv1.ResponseStatusSuccess, resp.Status, resp.Message)
+
+			updatedHCP := &caaphv1.HelmChartProxy{}
+			require.NoError(t, cl.Get(
+				t.Context(),
+				ctrlclient.ObjectKey{
+					Namespace: testClusterNamespace,
+					Name:      "multus-" + testClusterUUID,
+				},
+				updatedHCP,
+			))
+			assert.Equal(t, "0.1.1", updatedHCP.Spec.Version)
+			assert.Contains(t, updatedHCP.Spec.ValuesTemplate, "/run/cilium/cilium.sock")
+			assert.NotEqual(t, "true", updatedHCP.Annotations["caren.nutanix.com/multus-opt-in"])
+
+			storedCluster := &clusterv1.Cluster{}
+			require.NoError(t, cl.Get(t.Context(), ctrlclient.ObjectKeyFromObject(cluster), storedCluster))
+			assert.Equal(t, originalClusterVars, storedCluster.Spec.Topology.Variables)
+		})
 	}
+}
 
-	cl, handler := newTestHandler(t, cluster, existingHCP)
-	resp := &runtimehooksv1.BeforeClusterUpgradeResponse{}
-	handler.BeforeClusterUpgrade(
-		t.Context(),
-		&runtimehooksv1.BeforeClusterUpgradeRequest{Cluster: *cluster},
-		resp,
-	)
+func TestMultusHandler_Day2RemovalSkipsOptedInRelease(t *testing.T) {
+	t.Parallel()
 
-	require.Equal(t, runtimehooksv1.ResponseStatusSuccess, resp.Status, resp.Message)
+	customValues := "daemonConfig:\n  logLevel: error\n  readinessIndicatorFile: /run/cilium/cilium.sock\n" +
+		"nodeSelector:\n  node-role.kubernetes.io/worker: \"\"\n"
 
-	updatedHCP := &caaphv1.HelmChartProxy{}
-	require.NoError(t, cl.Get(
-		t.Context(),
-		ctrlclient.ObjectKey{
-			Namespace: testClusterNamespace,
-			Name:      "multus-" + testClusterUUID,
-		},
-		updatedHCP,
-	))
-	assert.Equal(t, "0.1.1", updatedHCP.Spec.Version)
-	assert.Contains(t, updatedHCP.Spec.ValuesTemplate, "/run/cilium/cilium.sock")
+	for _, provider := range []string{"nutanix", "eks", "aws", "docker"} {
+		t.Run(provider, func(t *testing.T) {
+			t.Parallel()
 
-	storedCluster := &clusterv1.Cluster{}
-	require.NoError(t, cl.Get(t.Context(), ctrlclient.ObjectKeyFromObject(cluster), storedCluster))
-	assert.Equal(t, originalClusterVars, storedCluster.Spec.Topology.Variables)
+			cluster := newTestCluster(provider, &v1alpha1.CNI{
+				Provider: v1alpha1.CNIProviderCilium,
+				GenericCNI: v1alpha1.GenericCNI{
+					Strategy: v1alpha1.AddonStrategyHelmAddon,
+				},
+			})
+
+			existingHCP := &caaphv1.HelmChartProxy{
+				ObjectMeta: metav1.ObjectMeta{
+					Namespace: testClusterNamespace,
+					Name:      "multus-" + testClusterUUID,
+					Annotations: map[string]string{
+						"caren.nutanix.com/multus-opt-in": "true",
+					},
+				},
+				Spec: caaphv1.HelmChartProxySpec{
+					ChartName:        "multus",
+					ReleaseName:      "multus",
+					ReleaseNamespace: metav1.NamespaceSystem,
+					Version:          "0.1.0",
+					ValuesTemplate:   customValues,
+				},
+			}
+
+			cl, handler := newTestHandler(t, cluster, existingHCP)
+
+			afterCPResp := &runtimehooksv1.AfterControlPlaneInitializedResponse{}
+			handler.AfterControlPlaneInitialized(
+				t.Context(),
+				&runtimehooksv1.AfterControlPlaneInitializedRequest{Cluster: *cluster},
+				afterCPResp,
+			)
+			require.Equal(t, runtimehooksv1.ResponseStatusSuccess, afterCPResp.Status, afterCPResp.Message)
+
+			upgradeResp := &runtimehooksv1.BeforeClusterUpgradeResponse{}
+			handler.BeforeClusterUpgrade(
+				t.Context(),
+				&runtimehooksv1.BeforeClusterUpgradeRequest{Cluster: *cluster},
+				upgradeResp,
+			)
+			require.Equal(t, runtimehooksv1.ResponseStatusSuccess, upgradeResp.Status, upgradeResp.Message)
+
+			gotHCP := &caaphv1.HelmChartProxy{}
+			require.NoError(t, cl.Get(
+				t.Context(),
+				ctrlclient.ObjectKey{
+					Namespace: testClusterNamespace,
+					Name:      "multus-" + testClusterUUID,
+				},
+				gotHCP,
+			))
+			assert.Equal(t, customValues, gotHCP.Spec.ValuesTemplate)
+			assert.Equal(t, "0.1.0", gotHCP.Spec.Version)
+		})
+	}
+}
+
+func TestMultusHandler_SkipsUnmarkedReleaseOnNonLegacyProviders(t *testing.T) {
+	t.Parallel()
+
+	unmanagedValues := "daemonConfig:\n  logLevel: info\n"
+
+	for _, provider := range []string{"docker", "aws"} {
+		t.Run(provider, func(t *testing.T) {
+			t.Parallel()
+
+			cluster := newTestCluster(provider, &v1alpha1.CNI{
+				Provider: v1alpha1.CNIProviderCilium,
+				GenericCNI: v1alpha1.GenericCNI{
+					Strategy: v1alpha1.AddonStrategyHelmAddon,
+				},
+			})
+
+			existingHCP := &caaphv1.HelmChartProxy{
+				ObjectMeta: metav1.ObjectMeta{
+					Namespace: testClusterNamespace,
+					Name:      "multus-" + testClusterUUID,
+				},
+				Spec: caaphv1.HelmChartProxySpec{
+					ChartName:        "multus",
+					ReleaseName:      "multus",
+					ReleaseNamespace: metav1.NamespaceSystem,
+					Version:          "0.1.0",
+					ValuesTemplate:   unmanagedValues,
+				},
+			}
+
+			cl, handler := newTestHandler(t, cluster, existingHCP)
+
+			upgradeResp := &runtimehooksv1.BeforeClusterUpgradeResponse{}
+			handler.BeforeClusterUpgrade(
+				t.Context(),
+				&runtimehooksv1.BeforeClusterUpgradeRequest{Cluster: *cluster},
+				upgradeResp,
+			)
+			require.Equal(t, runtimehooksv1.ResponseStatusSuccess, upgradeResp.Status, upgradeResp.Message)
+
+			gotHCP := &caaphv1.HelmChartProxy{}
+			require.NoError(t, cl.Get(
+				t.Context(),
+				ctrlclient.ObjectKey{
+					Namespace: testClusterNamespace,
+					Name:      "multus-" + testClusterUUID,
+				},
+				gotHCP,
+			))
+			assert.Equal(t, unmanagedValues, gotHCP.Spec.ValuesTemplate)
+			assert.Equal(t, "0.1.0", gotHCP.Spec.Version)
+		})
+	}
 }
 
 func TestMultusHandler_CustomValuesSourceRef(t *testing.T) {
@@ -686,6 +815,18 @@ func newTestCluster(provider string, cniVar *v1alpha1.CNI) *clusterv1.Cluster {
 		vars = append(vars, *cv)
 	}
 
+	var infraKind string
+	switch provider {
+	case "nutanix":
+		infraKind = "NutanixCluster"
+	case "eks":
+		infraKind = "AWSManagedControlPlane"
+	case "aws":
+		infraKind = "AWSCluster"
+	default:
+		infraKind = "DockerCluster"
+	}
+
 	return &clusterv1.Cluster{
 		TypeMeta: metav1.TypeMeta{
 			APIVersion: clusterv1.GroupVersion.String(),
@@ -703,6 +844,11 @@ func newTestCluster(provider string, cniVar *v1alpha1.CNI) *clusterv1.Cluster {
 			},
 		},
 		Spec: clusterv1.ClusterSpec{
+			InfrastructureRef: clusterv1.ContractVersionedObjectReference{
+				APIGroup: "infrastructure.cluster.x-k8s.io",
+				Kind:     infraKind,
+				Name:     testClusterName,
+			},
 			Topology: clusterv1.Topology{
 				ClassRef:  clusterv1.ClusterClassRef{Name: "dummy-class"},
 				Variables: vars,

@@ -6,6 +6,7 @@ package addons
 import (
 	"context"
 	"fmt"
+	"maps"
 	"time"
 
 	"github.com/go-logr/logr"
@@ -115,6 +116,7 @@ type applyOptions struct {
 	waiter             waiterFunc
 	hooks              hooksFuncs
 	takeOwnership      bool
+	annotations        map[string]string
 }
 
 type applyOption func(*applyOptions)
@@ -172,6 +174,17 @@ func (a *helmAddonApplier) WithPostApplyHook(postApplyHookFuncs ...postApplyHook
 func (a *helmAddonApplier) WithTakeOwnership() *helmAddonApplier {
 	a.opts = append(a.opts, func(o *applyOptions) {
 		o.takeOwnership = true
+	})
+
+	return a
+}
+
+func (a *helmAddonApplier) WithAnnotations(annotations map[string]string) *helmAddonApplier {
+	a.opts = append(a.opts, func(o *applyOptions) {
+		if o.annotations == nil {
+			o.annotations = make(map[string]string, len(annotations))
+		}
+		maps.Copy(o.annotations, annotations)
 	})
 
 	return a
@@ -260,6 +273,12 @@ func (a *helmAddonApplier) Apply(
 	}
 
 	handlersutils.SetTLSConfigForHelmChartProxyIfNeeded(chartProxy)
+	if len(applyOpts.annotations) > 0 {
+		if chartProxy.Annotations == nil {
+			chartProxy.Annotations = make(map[string]string, len(applyOpts.annotations))
+		}
+		maps.Copy(chartProxy.Annotations, applyOpts.annotations)
+	}
 	if err = controllerutil.SetOwnerReference(targetCluster, chartProxy, a.client.Scheme()); err != nil {
 		return fmt.Errorf(
 			"failed to set owner reference on HelmChartProxy %q: %w",
