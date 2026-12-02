@@ -70,10 +70,6 @@ func (k *kubeletConfigurationValidator) validate(
 		)
 	}
 
-	if clusterConfig == nil {
-		return admission.Allowed("")
-	}
-
 	var warnings []string
 
 	cfgsToValidate := []struct {
@@ -81,7 +77,7 @@ func (k *kubeletConfigurationValidator) validate(
 		path string
 	}{}
 
-	if clusterConfig.ControlPlane != nil {
+	if clusterConfig != nil && clusterConfig.ControlPlane != nil {
 		cfgsToValidate = append(cfgsToValidate, struct {
 			cfg  *v1alpha1.KubeletConfiguration
 			path string
@@ -164,7 +160,8 @@ func (k *kubeletConfigurationValidator) validate(
 		}
 	}
 
-	hasControlPlaneMaxParallel := clusterConfig.ControlPlane != nil &&
+	hasControlPlaneMaxParallel := clusterConfig != nil &&
+		clusterConfig.ControlPlane != nil &&
 		clusterConfig.ControlPlane.KubeletConfiguration != nil &&
 		clusterConfig.ControlPlane.KubeletConfiguration.MaxParallelImagePulls != nil
 	hasWorkerMaxParallel := false
@@ -177,7 +174,8 @@ func (k *kubeletConfigurationValidator) validate(
 			break
 		}
 	}
-	if clusterConfig.MaxParallelImagePullsPerNode != nil &&
+	if clusterConfig != nil &&
+		clusterConfig.MaxParallelImagePullsPerNode != nil &&
 		(hasControlPlaneMaxParallel || hasWorkerMaxParallel) {
 		warnings = append(
 			warnings,
