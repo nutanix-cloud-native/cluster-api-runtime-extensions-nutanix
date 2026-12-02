@@ -4,6 +4,7 @@
 package kubeletconfiguration
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -262,6 +263,28 @@ var testDefs = []capitest.VariableTestDef{
 			"controlPlane": map[string]any{
 				"kubeletConfiguration": map[string]any{
 					"imageMaximumGCAge": "2d",
+				},
+			},
+		},
+		ExpectError: true,
+	},
+	{
+		Name: "invalid imageMinimumGCAge exceeding maxLength 64",
+		Vals: map[string]any{
+			"controlPlane": map[string]any{
+				"kubeletConfiguration": map[string]any{
+					"imageMinimumGCAge": strings.Repeat("0", 62) + "15m",
+				},
+			},
+		},
+		ExpectError: true,
+	},
+	{
+		Name: "invalid imageMaximumGCAge exceeding maxLength 64",
+		Vals: map[string]any{
+			"controlPlane": map[string]any{
+				"kubeletConfiguration": map[string]any{
+					"imageMaximumGCAge": strings.Repeat("0", 62) + "48h",
 				},
 			},
 		},

@@ -337,6 +337,7 @@ spec:
                         imageMinimumGCAge (default "2m") when non-zero. Setting "0s" disables
                         age-based image garbage collection.
                         Default kubelet value is "0s" (disabled).
+                      maxLength: 64
                       type: string
                       x-kubernetes-validations:
                         - message: imageMaximumGCAge must not be negative
@@ -346,6 +347,7 @@ spec:
                         ImageMinimumGCAge is the minimum age since an image was first seen before
                         it is eligible for garbage collection. Must be greater than 0s.
                         Default kubelet value is "2m".
+                      maxLength: 64
                       type: string
                       x-kubernetes-validations:
                         - message: imageMinimumGCAge must be greater than 0s

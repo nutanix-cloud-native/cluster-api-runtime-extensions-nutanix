@@ -181,6 +181,8 @@ type KubeletConfiguration struct {
 	// it is eligible for garbage collection. Must be greater than 0s.
 	// Default kubelet value is "2m".
 	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Type=string
+	// +kubebuilder:validation:MaxLength=64
 	// +kubebuilder:validation:XValidation:rule="duration(self) > duration('0s')",message="imageMinimumGCAge must be greater than 0s"
 	ImageMinimumGCAge *metav1.Duration `json:"imageMinimumGCAge,omitempty"`
 
@@ -190,6 +192,8 @@ type KubeletConfiguration struct {
 	// age-based image garbage collection.
 	// Default kubelet value is "0s" (disabled).
 	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Type=string
+	// +kubebuilder:validation:MaxLength=64
 	// +kubebuilder:validation:XValidation:rule="duration(self) >= duration('0s')",message="imageMaximumGCAge must not be negative"
 	ImageMaximumGCAge *metav1.Duration `json:"imageMaximumGCAge,omitempty"`
 
