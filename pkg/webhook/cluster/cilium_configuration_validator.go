@@ -59,11 +59,6 @@ func (a *advancedCiliumConfigurationValidator) validate(
 		return admission.Allowed("")
 	}
 
-	// Skip validation if the skip annotation is present
-	if hasSkipAnnotation(cluster) {
-		return admission.Allowed("")
-	}
-
 	clusterConfig, err := variables.UnmarshalClusterConfigVariable(cluster.Spec.Topology.Variables)
 	if err != nil {
 		return admission.Denied(
@@ -76,37 +71,48 @@ func (a *advancedCiliumConfigurationValidator) validate(
 	if clusterConfig == nil {
 		return admission.Allowed("")
 	}
-	// Skip validation if kube-proxy is not disabled.
-	if clusterConfig.KubeProxy == nil || clusterConfig.KubeProxy.Mode != v1alpha1.KubeProxyModeDisabled {
-		return admission.Allowed("")
-	}
-	// Skip validation if not using Cilium as CNI provider.
 	if clusterConfig.Addons == nil || clusterConfig.Addons.CNI == nil ||
 		clusterConfig.Addons.CNI.Provider != v1alpha1.CNIProviderCilium {
 		return admission.Allowed("")
 	}
-	// Skip validation if no custom values are specified.
 	if clusterConfig.Addons.CNI.Values == nil || clusterConfig.Addons.CNI.Values.SourceRef == nil {
 		return admission.Allowed("")
 	}
 
-	// Get the Cilium values from the ConfigMap.
+	needsKubeProxyCheck := !hasSkipAnnotation(cluster) &&
+		clusterConfig.KubeProxy != nil &&
+		clusterConfig.KubeProxy.Mode == v1alpha1.KubeProxyModeDisabled
+	needsMultusCheck := clusterConfig.Addons.CNI.Multus != nil
+	if !needsKubeProxyCheck && !needsMultusCheck {
+		return admission.Allowed("")
+	}
+
 	ciliumValues, err := getCiliumValues(ctx, a.client, cluster, clusterConfig.Addons.CNI)
 	if err != nil {
 		return admission.Denied(err.Error())
 	}
-	// Skip validation if no values found.
 	if ciliumValues == nil {
 		return admission.Allowed("")
 	}
 
-	// Validate that kubeProxyReplacement is enabled
-	if err := validateCiliumKubeProxyReplacement(
-		ciliumValues,
-		cluster.Namespace,
-		clusterConfig.Addons.CNI.Values.SourceRef.Name,
-	); err != nil {
-		return admission.Denied(err.Error())
+	configMapName := clusterConfig.Addons.CNI.Values.SourceRef.Name
+	if needsKubeProxyCheck {
+		if err := validateCiliumKubeProxyReplacement(
+			ciliumValues,
+			cluster.Namespace,
+			configMapName,
+		); err != nil {
+			return admission.Denied(err.Error())
+		}
+	}
+	if needsMultusCheck {
+		if err := validateCiliumNonExclusiveCNIForMultus(
+			ciliumValues,
+			cluster.Namespace,
+			configMapName,
+		); err != nil {
+			return admission.Denied(err.Error())
+		}
 	}
 
 	return admission.Allowed("")
@@ -147,8 +153,13 @@ func templateValues(cluster *clusterv1.Cluster, text string) (string, error) {
 	return b.String(), nil
 }
 
+type ciliumCNIValues struct {
+	Exclusive *bool `json:"exclusive"`
+}
+
 type ciliumValues struct {
-	KubeProxyReplacement bool `json:"kubeProxyReplacement"`
+	KubeProxyReplacement bool             `json:"kubeProxyReplacement"`
+	CNI                  *ciliumCNIValues `json:"cni"`
 }
 
 // getCiliumValues retrieves and parses the Cilium values from a ConfigMap.
@@ -215,6 +226,18 @@ func validateCiliumKubeProxyReplacement(values *ciliumValues, namespace, configM
 	if !values.KubeProxyReplacement {
 		return fmt.Errorf(
 			"kube-proxy is disabled, but Cilium ConfigMap %s/%s does not have 'kubeProxyReplacement' enabled",
+			namespace,
+			configMapName,
+		)
+	}
+
+	return nil
+}
+
+func validateCiliumNonExclusiveCNIForMultus(values *ciliumValues, namespace, configMapName string) error {
+	if values.CNI == nil || values.CNI.Exclusive == nil || *values.CNI.Exclusive {
+		return fmt.Errorf(
+			"addons.cni.multus is enabled, but Cilium ConfigMap %s/%s does not set 'cni.exclusive: false'",
 			namespace,
 			configMapName,
 		)

@@ -347,9 +347,10 @@ readiness socket path of the configured primary CNI (`/run/cilium/cilium.sock` f
 `/var/run/calico/cni-server.sock` for Calico, or `/var/run/ovn-kubernetes/cni/ovn-cni-server.sock` for Flow) so Multus
 waits for the primary CNI before advertising readiness.
 
-When supplying custom Cilium Helm values (`addons.cni.values.sourceRef`) alongside Multus, ensure `cni.exclusive: false`
-is set in the Cilium values so Cilium does not overwrite the Multus CNI configuration (the default Cilium configuration
-already sets `cni.exclusive: false`).
+When supplying custom Cilium Helm values (`addons.cni.values.sourceRef`) alongside Multus, `cni.exclusive: false` must
+be set in the Cilium values so Cilium does not overwrite the Multus CNI configuration (the default Cilium configuration
+already sets `cni.exclusive: false`). The Cluster admission webhook rejects custom Cilium `values.sourceRef`
+`ConfigMap`s when `addons.cni.multus` is enabled unless `cni.exclusive: false` is set.
 
 ### Existing Clusters and Day-2 Removal
 

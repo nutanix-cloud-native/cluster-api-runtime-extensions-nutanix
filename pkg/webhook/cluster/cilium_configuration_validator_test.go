@@ -587,6 +587,297 @@ k8sServicePort: "{{ .ControlPlaneEndpoint.Port }}"
 			Expect(resp.Result.Message).To(ContainSubstring("can't evaluate field UnknownField"))
 		})
 	})
+
+	Context("when Multus is enabled alongside Cilium custom values", func() {
+		newCiliumCNIWithCustomValues := func(multus *v1alpha1.Multus) *v1alpha1.CNI {
+			return &v1alpha1.CNI{
+				Provider: v1alpha1.CNIProviderCilium,
+				GenericCNI: v1alpha1.GenericCNI{
+					Multus: multus,
+					AddonConfig: v1alpha1.AddonConfig{
+						Values: &v1alpha1.AddonValues{
+							SourceRef: &v1alpha1.ValuesReference{
+								Kind: "ConfigMap",
+								Name: "cilium-values",
+							},
+						},
+					},
+				},
+			}
+		}
+
+		Context("when kube-proxy mode is iptables", func() {
+			It("should deny when cni.exclusive is omitted in values.yaml", func() {
+				cluster := createTestCluster(
+					"test-cluster",
+					"test-namespace",
+					v1alpha1.KubeProxyModeIPTables,
+					newCiliumCNIWithCustomValues(&v1alpha1.Multus{}),
+				)
+				req := createAdmissionRequest(cluster)
+
+				configMap := &corev1.ConfigMap{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "cilium-values",
+						Namespace: "test-namespace",
+					},
+					Data: map[string]string{
+						"values.yaml": `
+ipam:
+  mode: kubernetes
+`,
+					},
+				}
+
+				client := fake.NewClientBuilder().WithScheme(scheme).WithObjects(configMap).Build()
+				validator = NewAdvancedCiliumConfigurationValidator(client, decoder)
+
+				resp := validator.validate(context.Background(), req)
+				Expect(resp.Allowed).To(BeFalse())
+				Expect(resp.Result.Message).To(ContainSubstring("test-namespace/cilium-values"))
+				Expect(resp.Result.Message).To(ContainSubstring("'cni.exclusive: false'"))
+			})
+
+			It("should deny when cni.exclusive is set to true in values.yaml", func() {
+				cluster := createTestCluster(
+					"test-cluster",
+					"test-namespace",
+					v1alpha1.KubeProxyModeIPTables,
+					newCiliumCNIWithCustomValues(&v1alpha1.Multus{}),
+				)
+				req := createAdmissionRequest(cluster)
+
+				configMap := &corev1.ConfigMap{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "cilium-values",
+						Namespace: "test-namespace",
+					},
+					Data: map[string]string{
+						"values.yaml": `
+cni:
+  exclusive: true
+ipam:
+  mode: kubernetes
+`,
+					},
+				}
+
+				client := fake.NewClientBuilder().WithScheme(scheme).WithObjects(configMap).Build()
+				validator = NewAdvancedCiliumConfigurationValidator(client, decoder)
+
+				resp := validator.validate(context.Background(), req)
+				Expect(resp.Allowed).To(BeFalse())
+				Expect(resp.Result.Message).To(ContainSubstring("test-namespace/cilium-values"))
+				Expect(resp.Result.Message).To(ContainSubstring("'cni.exclusive: false'"))
+			})
+
+			It("should allow when cni.exclusive is set to false in values.yaml", func() {
+				cluster := createTestCluster(
+					"test-cluster",
+					"test-namespace",
+					v1alpha1.KubeProxyModeIPTables,
+					newCiliumCNIWithCustomValues(&v1alpha1.Multus{}),
+				)
+				req := createAdmissionRequest(cluster)
+
+				configMap := &corev1.ConfigMap{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "cilium-values",
+						Namespace: "test-namespace",
+					},
+					Data: map[string]string{
+						"values.yaml": `
+cni:
+  exclusive: false
+ipam:
+  mode: kubernetes
+`,
+					},
+				}
+
+				client := fake.NewClientBuilder().WithScheme(scheme).WithObjects(configMap).Build()
+				validator = NewAdvancedCiliumConfigurationValidator(client, decoder)
+
+				resp := validator.validate(context.Background(), req)
+				Expect(resp.Allowed).To(BeTrue())
+			})
+
+			It("should allow when ConfigMap does not exist yet", func() {
+				cluster := createTestCluster(
+					"test-cluster",
+					"test-namespace",
+					v1alpha1.KubeProxyModeIPTables,
+					newCiliumCNIWithCustomValues(&v1alpha1.Multus{}),
+				)
+				req := createAdmissionRequest(cluster)
+
+				client := fake.NewClientBuilder().WithScheme(scheme).Build()
+				validator = NewAdvancedCiliumConfigurationValidator(client, decoder)
+
+				resp := validator.validate(context.Background(), req)
+				Expect(resp.Allowed).To(BeTrue())
+			})
+
+			It("should allow when ConfigMap lacks values.yaml key", func() {
+				cluster := createTestCluster(
+					"test-cluster",
+					"test-namespace",
+					v1alpha1.KubeProxyModeIPTables,
+					newCiliumCNIWithCustomValues(&v1alpha1.Multus{}),
+				)
+				req := createAdmissionRequest(cluster)
+
+				configMap := &corev1.ConfigMap{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "cilium-values",
+						Namespace: "test-namespace",
+					},
+					Data: map[string]string{
+						"other-key": "value",
+					},
+				}
+
+				client := fake.NewClientBuilder().WithScheme(scheme).WithObjects(configMap).Build()
+				validator = NewAdvancedCiliumConfigurationValidator(client, decoder)
+
+				resp := validator.validate(context.Background(), req)
+				Expect(resp.Allowed).To(BeTrue())
+			})
+
+			It("should allow when Multus is nil and cni.exclusive is omitted", func() {
+				cluster := createTestCluster(
+					"test-cluster",
+					"test-namespace",
+					v1alpha1.KubeProxyModeIPTables,
+					newCiliumCNIWithCustomValues(nil),
+				)
+				req := createAdmissionRequest(cluster)
+
+				configMap := &corev1.ConfigMap{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "cilium-values",
+						Namespace: "test-namespace",
+					},
+					Data: map[string]string{
+						"values.yaml": `
+ipam:
+  mode: kubernetes
+`,
+					},
+				}
+
+				client := fake.NewClientBuilder().WithScheme(scheme).WithObjects(configMap).Build()
+				validator = NewAdvancedCiliumConfigurationValidator(client, decoder)
+
+				resp := validator.validate(context.Background(), req)
+				Expect(resp.Allowed).To(BeTrue())
+			})
+		})
+
+		Context("when kube-proxy mode is disabled and Multus is enabled", func() {
+			It("should deny when kubeProxyReplacement is true but cni.exclusive: false is missing", func() {
+				cluster := createTestCluster(
+					"test-cluster",
+					"test-namespace",
+					v1alpha1.KubeProxyModeDisabled,
+					newCiliumCNIWithCustomValues(&v1alpha1.Multus{}),
+				)
+				req := createAdmissionRequest(cluster)
+
+				configMap := &corev1.ConfigMap{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "cilium-values",
+						Namespace: "test-namespace",
+					},
+					Data: map[string]string{
+						"values.yaml": `
+ipam:
+  mode: kubernetes
+kubeProxyReplacement: true
+`,
+					},
+				}
+
+				client := fake.NewClientBuilder().WithScheme(scheme).WithObjects(configMap).Build()
+				validator = NewAdvancedCiliumConfigurationValidator(client, decoder)
+
+				resp := validator.validate(context.Background(), req)
+				Expect(resp.Allowed).To(BeFalse())
+				Expect(resp.Result.Message).To(ContainSubstring("test-namespace/cilium-values"))
+				Expect(resp.Result.Message).To(ContainSubstring("'cni.exclusive: false'"))
+			})
+
+			It(
+				"should deny when SkipCiliumKubeProxyReplacementValidation is set if cni.exclusive: false is missing",
+				func() {
+					cluster := createTestCluster(
+						"test-cluster",
+						"test-namespace",
+						v1alpha1.KubeProxyModeDisabled,
+						newCiliumCNIWithCustomValues(&v1alpha1.Multus{}),
+					)
+					cluster.Annotations = map[string]string{
+						v1alpha1.SkipCiliumKubeProxyReplacementValidation: "true",
+					}
+					req := createAdmissionRequest(cluster)
+
+					configMap := &corev1.ConfigMap{
+						ObjectMeta: metav1.ObjectMeta{
+							Name:      "cilium-values",
+							Namespace: "test-namespace",
+						},
+						Data: map[string]string{
+							"values.yaml": `
+ipam:
+  mode: kubernetes
+kubeProxyReplacement: false
+`,
+						},
+					}
+
+					client := fake.NewClientBuilder().WithScheme(scheme).WithObjects(configMap).Build()
+					validator = NewAdvancedCiliumConfigurationValidator(client, decoder)
+
+					resp := validator.validate(context.Background(), req)
+					Expect(resp.Allowed).To(BeFalse())
+					Expect(resp.Result.Message).To(ContainSubstring("test-namespace/cilium-values"))
+					Expect(resp.Result.Message).To(ContainSubstring("'cni.exclusive: false'"))
+				},
+			)
+
+			It("should allow when both kubeProxyReplacement: true and cni.exclusive: false are set", func() {
+				cluster := createTestCluster(
+					"test-cluster",
+					"test-namespace",
+					v1alpha1.KubeProxyModeDisabled,
+					newCiliumCNIWithCustomValues(&v1alpha1.Multus{}),
+				)
+				req := createAdmissionRequest(cluster)
+
+				configMap := &corev1.ConfigMap{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "cilium-values",
+						Namespace: "test-namespace",
+					},
+					Data: map[string]string{
+						"values.yaml": `
+cni:
+  exclusive: false
+ipam:
+  mode: kubernetes
+kubeProxyReplacement: true
+`,
+					},
+				}
+
+				client := fake.NewClientBuilder().WithScheme(scheme).WithObjects(configMap).Build()
+				validator = NewAdvancedCiliumConfigurationValidator(client, decoder)
+
+				resp := validator.validate(context.Background(), req)
+				Expect(resp.Allowed).To(BeTrue())
+			})
+		})
+	})
 })
 
 func createTestCluster(
