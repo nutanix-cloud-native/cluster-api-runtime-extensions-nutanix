@@ -19,6 +19,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
+	caaphv1 "github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/api/external/sigs.k8s.io/cluster-api-addon-provider-helm/api/v1alpha1"
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/api/v1alpha1"
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/api/variables"
 )
@@ -39,6 +40,7 @@ var _ = Describe("AdvancedCiliumConfigurationValidator", func() {
 		scheme = runtime.NewScheme()
 		Expect(corev1.AddToScheme(scheme)).To(Succeed())
 		Expect(clusterv1beta2.AddToScheme(scheme)).To(Succeed())
+		Expect(caaphv1.AddToScheme(scheme)).To(Succeed())
 		Expect(v1alpha1.AddToScheme(scheme)).To(Succeed())
 
 		decoder = admission.NewDecoder(scheme)
@@ -80,11 +82,13 @@ var _ = Describe("AdvancedCiliumConfigurationValidator", func() {
 		It("should skip validation when annotation is true", func() {
 			cni := &v1alpha1.CNI{
 				Provider: v1alpha1.CNIProviderCilium,
-				AddonConfig: v1alpha1.AddonConfig{
-					Values: &v1alpha1.AddonValues{
-						SourceRef: &v1alpha1.ValuesReference{
-							Kind: "ConfigMap",
-							Name: "cilium-values",
+				GenericCNI: v1alpha1.GenericCNI{
+					AddonConfig: v1alpha1.AddonConfig{
+						Values: &v1alpha1.AddonValues{
+							SourceRef: &v1alpha1.ValuesReference{
+								Kind: "ConfigMap",
+								Name: "cilium-values",
+							},
 						},
 					},
 				},
@@ -123,11 +127,13 @@ kubeProxyReplacement: false
 		It("should not skip validation when annotation is false", func() {
 			cni := &v1alpha1.CNI{
 				Provider: v1alpha1.CNIProviderCilium,
-				AddonConfig: v1alpha1.AddonConfig{
-					Values: &v1alpha1.AddonValues{
-						SourceRef: &v1alpha1.ValuesReference{
-							Kind: "ConfigMap",
-							Name: "cilium-values",
+				GenericCNI: v1alpha1.GenericCNI{
+					AddonConfig: v1alpha1.AddonConfig{
+						Values: &v1alpha1.AddonValues{
+							SourceRef: &v1alpha1.ValuesReference{
+								Kind: "ConfigMap",
+								Name: "cilium-values",
+							},
 						},
 					},
 				},
@@ -166,11 +172,13 @@ kubeProxyReplacement: false
 		It("should not skip validation when annotation is missing", func() {
 			cni := &v1alpha1.CNI{
 				Provider: v1alpha1.CNIProviderCilium,
-				AddonConfig: v1alpha1.AddonConfig{
-					Values: &v1alpha1.AddonValues{
-						SourceRef: &v1alpha1.ValuesReference{
-							Kind: "ConfigMap",
-							Name: "cilium-values",
+				GenericCNI: v1alpha1.GenericCNI{
+					AddonConfig: v1alpha1.AddonConfig{
+						Values: &v1alpha1.AddonValues{
+							SourceRef: &v1alpha1.ValuesReference{
+								Kind: "ConfigMap",
+								Name: "cilium-values",
+							},
 						},
 					},
 				},
@@ -257,11 +265,13 @@ kubeProxyReplacement: false
 		It("should allow when ConfigMap does not exist", func() {
 			cni := &v1alpha1.CNI{
 				Provider: v1alpha1.CNIProviderCilium,
-				AddonConfig: v1alpha1.AddonConfig{
-					Values: &v1alpha1.AddonValues{
-						SourceRef: &v1alpha1.ValuesReference{
-							Kind: "ConfigMap",
-							Name: "cilium-values",
+				GenericCNI: v1alpha1.GenericCNI{
+					AddonConfig: v1alpha1.AddonConfig{
+						Values: &v1alpha1.AddonValues{
+							SourceRef: &v1alpha1.ValuesReference{
+								Kind: "ConfigMap",
+								Name: "cilium-values",
+							},
 						},
 					},
 				},
@@ -279,11 +289,13 @@ kubeProxyReplacement: false
 		It("should allow when ConfigMap does not have values.yaml key", func() {
 			cni := &v1alpha1.CNI{
 				Provider: v1alpha1.CNIProviderCilium,
-				AddonConfig: v1alpha1.AddonConfig{
-					Values: &v1alpha1.AddonValues{
-						SourceRef: &v1alpha1.ValuesReference{
-							Kind: "ConfigMap",
-							Name: "cilium-values",
+				GenericCNI: v1alpha1.GenericCNI{
+					AddonConfig: v1alpha1.AddonConfig{
+						Values: &v1alpha1.AddonValues{
+							SourceRef: &v1alpha1.ValuesReference{
+								Kind: "ConfigMap",
+								Name: "cilium-values",
+							},
 						},
 					},
 				},
@@ -312,11 +324,13 @@ kubeProxyReplacement: false
 		It("should deny when ConfigMap does not have kubeProxyReplacement enabled", func() {
 			cni := &v1alpha1.CNI{
 				Provider: v1alpha1.CNIProviderCilium,
-				AddonConfig: v1alpha1.AddonConfig{
-					Values: &v1alpha1.AddonValues{
-						SourceRef: &v1alpha1.ValuesReference{
-							Kind: "ConfigMap",
-							Name: "cilium-values",
+				GenericCNI: v1alpha1.GenericCNI{
+					AddonConfig: v1alpha1.AddonConfig{
+						Values: &v1alpha1.AddonValues{
+							SourceRef: &v1alpha1.ValuesReference{
+								Kind: "ConfigMap",
+								Name: "cilium-values",
+							},
 						},
 					},
 				},
@@ -349,11 +363,13 @@ ipam:
 		It("should deny when kubeProxyReplacement is set to false", func() {
 			cni := &v1alpha1.CNI{
 				Provider: v1alpha1.CNIProviderCilium,
-				AddonConfig: v1alpha1.AddonConfig{
-					Values: &v1alpha1.AddonValues{
-						SourceRef: &v1alpha1.ValuesReference{
-							Kind: "ConfigMap",
-							Name: "cilium-values",
+				GenericCNI: v1alpha1.GenericCNI{
+					AddonConfig: v1alpha1.AddonConfig{
+						Values: &v1alpha1.AddonValues{
+							SourceRef: &v1alpha1.ValuesReference{
+								Kind: "ConfigMap",
+								Name: "cilium-values",
+							},
 						},
 					},
 				},
@@ -387,11 +403,13 @@ kubeProxyReplacement: false
 		It("should allow when kubeProxyReplacement is set to true", func() {
 			cni := &v1alpha1.CNI{
 				Provider: v1alpha1.CNIProviderCilium,
-				AddonConfig: v1alpha1.AddonConfig{
-					Values: &v1alpha1.AddonValues{
-						SourceRef: &v1alpha1.ValuesReference{
-							Kind: "ConfigMap",
-							Name: "cilium-values",
+				GenericCNI: v1alpha1.GenericCNI{
+					AddonConfig: v1alpha1.AddonConfig{
+						Values: &v1alpha1.AddonValues{
+							SourceRef: &v1alpha1.ValuesReference{
+								Kind: "ConfigMap",
+								Name: "cilium-values",
+							},
 						},
 					},
 				},
@@ -424,11 +442,13 @@ kubeProxyReplacement: true
 		It("should allow when ConfigMap uses templated values with ControlPlaneEndpoint", func() {
 			cni := &v1alpha1.CNI{
 				Provider: v1alpha1.CNIProviderCilium,
-				AddonConfig: v1alpha1.AddonConfig{
-					Values: &v1alpha1.AddonValues{
-						SourceRef: &v1alpha1.ValuesReference{
-							Kind: "ConfigMap",
-							Name: "cilium-values",
+				GenericCNI: v1alpha1.GenericCNI{
+					AddonConfig: v1alpha1.AddonConfig{
+						Values: &v1alpha1.AddonValues{
+							SourceRef: &v1alpha1.ValuesReference{
+								Kind: "ConfigMap",
+								Name: "cilium-values",
+							},
 						},
 					},
 				},
@@ -472,11 +492,13 @@ k8sServicePort: "{{ .ControlPlaneEndpoint.Port }}"
 		It("should deny when ConfigMap uses templated values that would be false after templating", func() {
 			cni := &v1alpha1.CNI{
 				Provider: v1alpha1.CNIProviderCilium,
-				AddonConfig: v1alpha1.AddonConfig{
-					Values: &v1alpha1.AddonValues{
-						SourceRef: &v1alpha1.ValuesReference{
-							Kind: "ConfigMap",
-							Name: "cilium-values",
+				GenericCNI: v1alpha1.GenericCNI{
+					AddonConfig: v1alpha1.AddonConfig{
+						Values: &v1alpha1.AddonValues{
+							SourceRef: &v1alpha1.ValuesReference{
+								Kind: "ConfigMap",
+								Name: "cilium-values",
+							},
 						},
 					},
 				},
@@ -520,11 +542,13 @@ k8sServicePort: "{{ .ControlPlaneEndpoint.Port }}"
 		It("should error out when ConfigMap uses unknown templated values", func() {
 			cni := &v1alpha1.CNI{
 				Provider: v1alpha1.CNIProviderCilium,
-				AddonConfig: v1alpha1.AddonConfig{
-					Values: &v1alpha1.AddonValues{
-						SourceRef: &v1alpha1.ValuesReference{
-							Kind: "ConfigMap",
-							Name: "cilium-values",
+				GenericCNI: v1alpha1.GenericCNI{
+					AddonConfig: v1alpha1.AddonConfig{
+						Values: &v1alpha1.AddonValues{
+							SourceRef: &v1alpha1.ValuesReference{
+								Kind: "ConfigMap",
+								Name: "cilium-values",
+							},
 						},
 					},
 				},
@@ -561,8 +585,206 @@ k8sServicePort: "{{ .ControlPlaneEndpoint.Port }}"
 
 			resp := validator.validate(context.Background(), req)
 			Expect(resp.Allowed).To(BeFalse())
-			Expect(resp.Result.Message).To(ContainSubstring("failed templating values"))
+			Expect(resp.Result.Message).To(ContainSubstring("failed templating Cilium values"))
 			Expect(resp.Result.Message).To(ContainSubstring("can't evaluate field UnknownField"))
+		})
+	})
+
+	Context("when Multus is active", func() {
+		It(
+			"should require cni.exclusive: false when Multus is explicitly enabled even with kube-proxy enabled and skip annotation set",
+			func() {
+				cni := &v1alpha1.CNI{
+					Provider: v1alpha1.CNIProviderCilium,
+					GenericCNI: v1alpha1.GenericCNI{
+						Strategy: v1alpha1.AddonStrategyHelmAddon,
+						AddonConfig: v1alpha1.AddonConfig{
+							Values: &v1alpha1.AddonValues{
+								SourceRef: &v1alpha1.ValuesReference{
+									Kind: "ConfigMap",
+									Name: "cilium-values",
+								},
+							},
+						},
+						Multus: &v1alpha1.Multus{},
+					},
+				}
+				cluster := createTestCluster("test-cluster", "test-namespace", v1alpha1.KubeProxyModeIPTables, cni)
+				cluster.Annotations = map[string]string{
+					v1alpha1.SkipCiliumKubeProxyReplacementValidation: "true",
+				}
+				req := createAdmissionRequest(cluster)
+
+				missingExclusiveCM := &corev1.ConfigMap{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "cilium-values",
+						Namespace: "test-namespace",
+					},
+					Data: map[string]string{
+						"values.yaml": "ipam:\n  mode: kubernetes\n",
+					},
+				}
+				cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(missingExclusiveCM).Build()
+				validator = NewAdvancedCiliumConfigurationValidator(cl, decoder)
+				resp := validator.validate(context.Background(), req)
+				Expect(resp.Allowed).To(BeFalse())
+				Expect(resp.Result.Message).To(ContainSubstring("'cni.exclusive: false'"))
+
+				validCM := &corev1.ConfigMap{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "cilium-values",
+						Namespace: "test-namespace",
+					},
+					Data: map[string]string{
+						"values.yaml": "ipam:\n  mode: kubernetes\ncni:\n  exclusive: false\n",
+					},
+				}
+				clValid := fake.NewClientBuilder().WithScheme(scheme).WithObjects(validCM).Build()
+				validator = NewAdvancedCiliumConfigurationValidator(clValid, decoder)
+				Expect(validator.validate(context.Background(), req).Allowed).To(BeTrue())
+			},
+		)
+
+		It(
+			"should allow custom Cilium ConfigMap derived from CAREN default template using .Provider and .EnableKubeProxyReplacement",
+			func() {
+				cni := &v1alpha1.CNI{
+					Provider: v1alpha1.CNIProviderCilium,
+					GenericCNI: v1alpha1.GenericCNI{
+						Strategy: v1alpha1.AddonStrategyHelmAddon,
+						AddonConfig: v1alpha1.AddonConfig{
+							Values: &v1alpha1.AddonValues{
+								SourceRef: &v1alpha1.ValuesReference{
+									Kind: "ConfigMap",
+									Name: "cilium-values",
+								},
+							},
+						},
+						Multus: &v1alpha1.Multus{},
+					},
+				}
+				cluster := createTestClusterWithControlPlaneEndpoint(
+					"test-cluster",
+					"test-namespace",
+					v1alpha1.KubeProxyModeDisabled,
+					cni,
+					"https://192.168.1.100",
+					6443,
+				)
+				cluster.Labels = map[string]string{
+					clusterv1beta2.ProviderNameLabel: "nutanix",
+				}
+				req := createAdmissionRequest(cluster)
+
+				cm := &corev1.ConfigMap{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "cilium-values",
+						Namespace: "test-namespace",
+					},
+					Data: map[string]string{
+						"values.yaml": `{{- if eq .Provider "eks" }}
+ipam:
+  mode: eni
+{{- else }}
+ipam:
+  mode: kubernetes
+{{- end }}
+{{- if .EnableKubeProxyReplacement }}
+kubeProxyReplacement: true
+{{- end }}
+k8sServiceHost: "{{ trimPrefix .ControlPlaneEndpoint.Host "https://" }}"
+k8sServicePort: "{{ .ControlPlaneEndpoint.Port }}"
+cni:
+  exclusive: false
+`,
+					},
+				}
+				cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(cm).Build()
+				validator = NewAdvancedCiliumConfigurationValidator(cl, decoder)
+				Expect(validator.validate(context.Background(), req).Allowed).To(BeTrue())
+			},
+		)
+
+		It(
+			"should require cni.exclusive: false on brownfield Nutanix/EKS clusters with active multus HelmChartProxy",
+			func() {
+				cni := &v1alpha1.CNI{
+					Provider: v1alpha1.CNIProviderCilium,
+					GenericCNI: v1alpha1.GenericCNI{
+						Strategy: v1alpha1.AddonStrategyHelmAddon,
+						AddonConfig: v1alpha1.AddonConfig{
+							Values: &v1alpha1.AddonValues{
+								SourceRef: &v1alpha1.ValuesReference{
+									Kind: "ConfigMap",
+									Name: "cilium-values",
+								},
+							},
+						},
+					},
+				}
+				cluster := createTestCluster("test-cluster", "test-namespace", v1alpha1.KubeProxyModeIPTables, cni)
+				cluster.Labels = map[string]string{
+					clusterv1beta2.ProviderNameLabel: "nutanix",
+				}
+				cluster.Annotations = map[string]string{
+					v1alpha1.ClusterUUIDAnnotationKey: "bf-uuid",
+				}
+				req := createAdmissionRequest(cluster)
+
+				hcp := &caaphv1.HelmChartProxy{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "multus-bf-uuid",
+						Namespace: "test-namespace",
+					},
+				}
+				cm := &corev1.ConfigMap{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "cilium-values",
+						Namespace: "test-namespace",
+					},
+					Data: map[string]string{
+						"values.yaml": "cni:\n  exclusive: true\n",
+					},
+				}
+				cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(hcp, cm).Build()
+				validator = NewAdvancedCiliumConfigurationValidator(cl, decoder)
+				resp := validator.validate(context.Background(), req)
+				Expect(resp.Allowed).To(BeFalse())
+				Expect(resp.Result.Message).To(ContainSubstring("'cni.exclusive: false'"))
+			},
+		)
+
+		It("should skip custom ConfigMap checks when Cilium strategy is ClusterResourceSet", func() {
+			cni := &v1alpha1.CNI{
+				Provider: v1alpha1.CNIProviderCilium,
+				GenericCNI: v1alpha1.GenericCNI{
+					Strategy: v1alpha1.AddonStrategyClusterResourceSet,
+					AddonConfig: v1alpha1.AddonConfig{
+						Values: &v1alpha1.AddonValues{
+							SourceRef: &v1alpha1.ValuesReference{
+								Kind: "ConfigMap",
+								Name: "ignored-crs-cm",
+							},
+						},
+					},
+					Multus: &v1alpha1.Multus{},
+				},
+			}
+			cluster := createTestCluster("test-cluster", "test-namespace", v1alpha1.KubeProxyModeDisabled, cni)
+			req := createAdmissionRequest(cluster)
+
+			cm := &corev1.ConfigMap{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "ignored-crs-cm",
+					Namespace: "test-namespace",
+				},
+				Data: map[string]string{
+					"values.yaml": "kubeProxyReplacement: false\ncni:\n  exclusive: true\n",
+				},
+			}
+			cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(cm).Build()
+			validator = NewAdvancedCiliumConfigurationValidator(cl, decoder)
+			Expect(validator.validate(context.Background(), req).Allowed).To(BeTrue())
 		})
 	})
 })

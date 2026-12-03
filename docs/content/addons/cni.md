@@ -10,7 +10,8 @@ phase.
 The hook uses either the [Cluster API Add-on Provider for Helm] or `ClusterResourceSet` to deploy the CNI resources
 depending on the selected deployment strategy.
 
-Currently the hook supports [Cilium](#cilium), [Calico](#calico), and [Flow](#flow) (Nutanix only) CNI providers.
+Currently the hook supports [Cilium](#cilium), [Calico](#calico), and [Flow](#flow) (Nutanix only) CNI providers, as
+well as an optional [Multus](#multus) meta-CNI addon alongside the primary CNI.
 
 ## Cilium
 
@@ -270,11 +271,127 @@ spec:
 
 Please check the [default Flow CNI configuration].
 
+## Multus
+
+Multus is an optional meta-CNI addon deployed via `HelmAddon` alongside the primary CNI (`Cilium`, `Calico`, or
+`Flow`) when workloads need secondary network interfaces (`NetworkAttachmentDefinition`).
+
+On new clusters across all supported providers (AWS, Docker, EKS, and Nutanix), Multus is **not** deployed unless
+`clusterConfig.addons.cni.multus` is explicitly configured.
+
+### Enabling Multus
+
+To deploy Multus with CAREN's default configuration, set `addons.cni.multus: {}`:
+
+```yaml
+apiVersion: cluster.x-k8s.io/v1beta2
+kind: Cluster
+metadata:
+  name: <NAME>
+spec:
+  topology:
+    variables:
+      - name: clusterConfig
+        value:
+          addons:
+            cni:
+              provider: Cilium
+              strategy: HelmAddon
+              multus: {}
+```
+
+CAREN automatically configures `daemonConfig.readinessIndicatorFile` with the readiness socket path of the selected
+primary CNI (`/run/cilium/cilium.sock`, `/var/run/calico/cni-server.sock`, or
+`/var/run/ovn-kubernetes/cni/ovn-cni-server.sock`) so Multus waits for the primary CNI before reporting ready.
+
+### Multus With Custom Helm Values
+
+To customize the Multus Helm release (for example, restricting the `DaemonSet` with `nodeSelector` or lowering
+`daemonConfig.logLevel`), create a `ConfigMap` in the same namespace as the `Cluster` and reference it via
+`addons.cni.multus.values.sourceRef`:
+
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: <CLUSTER_NAME>-multus-helm-values
+  namespace: <CLUSTER_NAMESPACE>
+data:
+  values.yaml: |-
+    nodeSelector:
+      network.nutanix.com/secondary-interfaces: "true"
+    daemonConfig:
+      logLevel: error
+---
+apiVersion: cluster.x-k8s.io/v1beta2
+kind: Cluster
+metadata:
+  name: <NAME>
+  namespace: <CLUSTER_NAMESPACE>
+spec:
+  topology:
+    variables:
+      - name: clusterConfig
+        value:
+          addons:
+            cni:
+              provider: Cilium
+              strategy: HelmAddon
+              multus:
+                values:
+                  sourceRef:
+                    kind: ConfigMap
+                    name: <CLUSTER_NAME>-multus-helm-values
+```
+
+When `values.sourceRef` is used, CAREN preserves two operational defaults unless you explicitly set them in
+`values.yaml`:
+
+- `daemonConfig.readinessIndicatorFile` defaults to the primary CNI's socket path (also available in Go templates as
+  `{{ .ReadinessSocketPath }}`). Set `readinessIndicatorFile: ""` to disable primary-CNI socket waiting.
+- `resources.limits.memory` defaults to `null` (unbounded) so partial overrides do not inherit the upstream chart's
+  `256Mi` memory limit during high-concurrency pod startups. Specify an explicit value such as `memory: 512Mi` if a
+  hard memory limit is required.
+
+Please check the [default Multus configuration] for the baseline values template.
+
+### Cilium Compatibility (`cni.exclusive: false`)
+
+Upstream Cilium defaults `cni.exclusive` to `true`, which renames other files in `/etc/cni/net.d/` and overwrites
+Multus's CNI configuration. CAREN's built-in Cilium defaults already set `cni.exclusive: false`. If you supply custom
+Cilium Helm values via `addons.cni.values.sourceRef` on a cluster where Multus is active, your Cilium `values.yaml`
+**must** include `cni.exclusive: false`; CAREN validates this at both cluster admission and addon reconciliation time.
+
+### Brownfield Nutanix and EKS Clusters
+
+Earlier CAREN versions implicitly deployed a `multus-<cluster-uuid>` `HelmChartProxy` on Nutanix and EKS clusters
+whenever `addons.cni` was configured. Upgrading CAREN preserves those brownfield deployments without modifying
+`Cluster.spec`: as long as an active `multus-<cluster-uuid>` `HelmChartProxy` exists in the cluster's namespace, CAREN
+continues reconciling it with default values during cluster upgrades. Setting `addons.cni.multus` on a brownfield
+cluster adopts the existing `HelmChartProxy` in place.
+
+### Removing Multus From an Existing Cluster
+
+Removing `addons.cni.multus` from `Cluster.spec` is blocked by admission validation while the `multus-<cluster-uuid>`
+`HelmChartProxy` still exists so Multus cannot be silently left orphaned on cluster nodes. To uninstall Multus:
+
+1. Delete the `HelmChartProxy` in the management cluster namespace so CAAPH uninstalls the Helm release:
+
+   ```shell
+   kubectl delete helmchartproxy -n <CLUSTER_NAMESPACE> multus-<CLUSTER_UUID>
+   ```
+
+2. Remove `addons.cni.multus` from the `Cluster` specification (skip this step on brownfield clusters where
+   `addons.cni.multus` was never set).
+3. Roll the cluster's control-plane and worker nodes so any residual `/etc/cni/net.d/00-multus.conf` configuration on
+   existing node filesystems is replaced cleanly by the primary CNI.
+
 [Cluster API Add-on Provider for Helm]: https://github.com/kubernetes-sigs/cluster-api-addon-provider-helm
 
 {{< mdl-disable "<!-- markdownlint-disable MD013 MD034 -->" >}}
 
 [default Cilium configuration]: https://github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/blob/v{{< param "version" >}}/charts/cluster-api-runtime-extensions-nutanix/addons/cni/cilium/values-template.yaml
 [default Flow CNI configuration]: https://github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/blob/v{{< param "version" >}}/charts/cluster-api-runtime-extensions-nutanix/addons/cni/nutanix-flow/values-template.yaml
+[default Multus configuration]: https://github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/blob/v{{< param "version" >}}/charts/cluster-api-runtime-extensions-nutanix/addons/cni/multus/values-template.yaml
 
 {{< mdl-disable "<!-- markdownlint-restore -->" >}}

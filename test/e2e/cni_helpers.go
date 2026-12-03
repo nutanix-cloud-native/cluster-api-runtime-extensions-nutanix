@@ -12,13 +12,16 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	appsv1 "k8s.io/api/apps/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	crsv1 "sigs.k8s.io/cluster-api/api/addons/v1beta2"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/cluster-api/test/framework"
 
+	caaphv1 "github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/api/external/sigs.k8s.io/cluster-api-addon-provider-helm/api/v1alpha1"
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/api/v1alpha1"
+	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/pkg/handlers/lifecycle/cni"
 )
 
 const (
@@ -96,6 +99,71 @@ func WaitForCNIToBeReadyInWorkloadCluster(
 			),
 		)
 	}
+
+	if input.CNI.Multus != nil {
+		waitForMultusToBeReadyInWorkloadCluster(ctx, input)
+	} else {
+		assertMultusNotDeployedInWorkloadCluster(ctx, input)
+	}
+}
+
+func waitForMultusToBeReadyInWorkloadCluster(
+	ctx context.Context,
+	input WaitForCNIToBeReadyInWorkloadClusterInput, //nolint:gocritic // This hugeParam is OK in tests.
+) {
+	WaitForHelmReleaseProxyReadyForCluster(
+		ctx,
+		WaitForHelmReleaseProxyReadyForClusterInput{
+			GetLister:       input.ClusterProxy.GetClient(),
+			Cluster:         input.WorkloadCluster,
+			HelmReleaseName: cni.DefaultMultusReleaseName,
+		},
+		input.HelmReleaseIntervals...,
+	)
+
+	workloadClusterClient := input.ClusterProxy.GetWorkloadCluster(
+		ctx, input.WorkloadCluster.Namespace, input.WorkloadCluster.Name,
+	).GetClient()
+
+	WaitForDaemonSetsAvailable(ctx, WaitForDaemonSetsAvailableInput{
+		Getter: workloadClusterClient,
+		DaemonSet: &appsv1.DaemonSet{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      cni.DefaultMultusReleaseName,
+				Namespace: metav1.NamespaceSystem,
+			},
+		},
+	}, input.DaemonSetIntervals...)
+}
+
+func assertMultusNotDeployedInWorkloadCluster(
+	ctx context.Context,
+	input WaitForCNIToBeReadyInWorkloadClusterInput, //nolint:gocritic // This hugeParam is OK in tests.
+) {
+	if hcpKey, ok := cni.MultusHelmChartProxyKey(input.WorkloadCluster); ok {
+		err := input.ClusterProxy.GetClient().Get(ctx, hcpKey, &caaphv1.HelmChartProxy{})
+		Expect(apierrors.IsNotFound(err)).To(
+			BeTrue(),
+			"expected no Multus HelmChartProxy %s when addons.cni.multus is unset, got err=%v",
+			hcpKey,
+			err,
+		)
+	}
+
+	workloadClusterClient := input.ClusterProxy.GetWorkloadCluster(
+		ctx, input.WorkloadCluster.Namespace, input.WorkloadCluster.Name,
+	).GetClient()
+
+	err := workloadClusterClient.Get(
+		ctx,
+		types.NamespacedName{Namespace: metav1.NamespaceSystem, Name: cni.DefaultMultusReleaseName},
+		&appsv1.DaemonSet{},
+	)
+	Expect(apierrors.IsNotFound(err)).To(
+		BeTrue(),
+		"expected no kube-system/multus DaemonSet when addons.cni.multus is unset, got err=%v",
+		err,
+	)
 }
 
 type waitForCalicoToBeReadyInWorkloadClusterInput struct {
