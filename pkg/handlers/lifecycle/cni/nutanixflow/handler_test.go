@@ -51,7 +51,9 @@ func TestPrepareRemoteClusterForFlow_WithoutImagePullCredentials(t *testing.T) {
 		cluster,
 		v1alpha1.CNI{
 			Provider: v1alpha1.CNIProviderFlow,
-			Strategy: v1alpha1.AddonStrategyHelmAddon,
+			GenericCNI: v1alpha1.GenericCNI{
+				Strategy: v1alpha1.AddonStrategyHelmAddon,
+			},
 		},
 	)
 	require.NoError(t, err)
@@ -99,9 +101,11 @@ func TestPrepareRemoteClusterForFlow_WithImagePullCredentials(t *testing.T) {
 		cluster,
 		v1alpha1.CNI{
 			Provider: v1alpha1.CNIProviderFlow,
-			Strategy: v1alpha1.AddonStrategyHelmAddon,
-			ImagePullCredentials: &v1alpha1.ImagePullCredentials{
-				SecretRef: v1alpha1.LocalObjectReference{Name: sourceSecret.Name},
+			GenericCNI: v1alpha1.GenericCNI{
+				Strategy: v1alpha1.AddonStrategyHelmAddon,
+				ImagePullCredentials: &v1alpha1.ImagePullCredentials{
+					SecretRef: v1alpha1.LocalObjectReference{Name: sourceSecret.Name},
+				},
 			},
 		},
 	)
@@ -151,9 +155,11 @@ func TestPrepareRemoteClusterForFlow_MissingImagePullSecret(t *testing.T) {
 		cluster,
 		v1alpha1.CNI{
 			Provider: v1alpha1.CNIProviderFlow,
-			Strategy: v1alpha1.AddonStrategyHelmAddon,
-			ImagePullCredentials: &v1alpha1.ImagePullCredentials{
-				SecretRef: v1alpha1.LocalObjectReference{Name: "missing-flow-pull-secret"},
+			GenericCNI: v1alpha1.GenericCNI{
+				Strategy: v1alpha1.AddonStrategyHelmAddon,
+				ImagePullCredentials: &v1alpha1.ImagePullCredentials{
+					SecretRef: v1alpha1.LocalObjectReference{Name: "missing-flow-pull-secret"},
+				},
 			},
 		},
 	)
@@ -179,7 +185,9 @@ func TestPrepareRemoteClusterForFlow_RemoteClientError(t *testing.T) {
 		cluster,
 		v1alpha1.CNI{
 			Provider: v1alpha1.CNIProviderFlow,
-			Strategy: v1alpha1.AddonStrategyHelmAddon,
+			GenericCNI: v1alpha1.GenericCNI{
+				Strategy: v1alpha1.AddonStrategyHelmAddon,
+			},
 		},
 	)
 	require.Error(t, err)
