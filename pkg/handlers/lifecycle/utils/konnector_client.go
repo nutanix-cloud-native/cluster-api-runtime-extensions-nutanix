@@ -23,6 +23,7 @@ func NewPrismCentralKonnectorClient(credentials *prismgoclient.Credentials, addi
 		)
 	}
 
+	creds := *credentials
 	if additionalTrustBundle != "" {
 		certBytes, err := base64.StdEncoding.DecodeString(additionalTrustBundle)
 		if err != nil {
@@ -30,10 +31,10 @@ func NewPrismCentralKonnectorClient(credentials *prismgoclient.Credentials, addi
 		}
 		clientOpts = append(clientOpts, konnectorprismgoclient.WithPEMEncodedCertBundle(certBytes))
 		// Set insecure to false if trust bundle is provided.
-		credentials.Insecure = false
+		creds.Insecure = false
 	}
 
-	prismCentralKonnectorClient, err := konnectorprismgoclient.NewKonnectorAPIClient(*credentials, clientOpts...)
+	prismCentralKonnectorClient, err := konnectorprismgoclient.NewKonnectorAPIClient(creds, clientOpts...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create prism konnector client: %w", err)
 	}
@@ -62,4 +63,61 @@ func (pc *PrismCentralKonnectorClient) GetClusterRegistration(
 		return nil, fmt.Errorf("failed to get Kubernetes cluster(%s) registration: %w", clusterUUID, err)
 	}
 	return clusterRegistration, nil
+}
+
+// ListClusterRegistrations retrieves all Kubernetes cluster registrations visible in Prism Central.
+func (pc *PrismCentralKonnectorClient) ListClusterRegistrations(
+	ctx context.Context,
+) (konnectorprismgoclient.K8sClusterRegistrationList, error) {
+	if pc == nil || pc.prismCentralKonnectorClient == nil {
+		return nil, fmt.Errorf("could not connect to API server on PC: client is nil")
+	}
+	registrations, err := pc.prismCentralKonnectorClient.ClusterRegistrationOperations.GetK8sRegistrationList(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list Kubernetes cluster registrations: %w", err)
+	}
+	if registrations == nil {
+		return nil, nil
+	}
+	return *registrations, nil
+}
+
+// DeleteClusterRegistrationKubeconfig deletes the uploaded cluster kubeconfig from Prism Central.
+func (pc *PrismCentralKonnectorClient) DeleteClusterRegistrationKubeconfig(
+	ctx context.Context,
+	clusterUUID string,
+	force bool,
+) error {
+	if pc == nil || pc.prismCentralKonnectorClient == nil {
+		return fmt.Errorf("could not connect to API server on PC: client is nil")
+	}
+	_, err := pc.prismCentralKonnectorClient.ClusterRegistrationOperations.DeleteK8sRegistrationKubeconfig(
+		ctx,
+		clusterUUID,
+		konnectorprismgoclient.DeleteK8sRegistrationKubeconfigParams{Force: force},
+	)
+	if err != nil {
+		return fmt.Errorf("failed to delete Kubernetes cluster(%s) registration kubeconfig: %w", clusterUUID, err)
+	}
+	return nil
+}
+
+// DeleteClusterRegistration deletes the cluster registration from Prism Central.
+func (pc *PrismCentralKonnectorClient) DeleteClusterRegistration(
+	ctx context.Context,
+	clusterUUID string,
+	force bool,
+) error {
+	if pc == nil || pc.prismCentralKonnectorClient == nil {
+		return fmt.Errorf("could not connect to API server on PC: client is nil")
+	}
+	_, err := pc.prismCentralKonnectorClient.ClusterRegistrationOperations.DeleteK8sRegistration(
+		ctx,
+		clusterUUID,
+		konnectorprismgoclient.DeleteK8sRegistrationParams{Force: force},
+	)
+	if err != nil {
+		return fmt.Errorf("failed to delete Kubernetes cluster(%s) registration: %w", clusterUUID, err)
+	}
+	return nil
 }

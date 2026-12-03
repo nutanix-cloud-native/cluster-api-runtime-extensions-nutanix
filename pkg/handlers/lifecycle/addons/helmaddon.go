@@ -6,6 +6,7 @@ package addons
 import (
 	"context"
 	"fmt"
+	"maps"
 	"time"
 
 	"github.com/go-logr/logr"
@@ -107,6 +108,7 @@ type applyOptions struct {
 	valueTemplater     valueTemplaterFunc
 	targetCluster      *clusterv1.Cluster
 	helmReleaseName    string
+	annotations        map[string]string
 	shouldRunPreflight bool
 	waiter             waiterFunc
 	hooks              hooksFuncs
@@ -168,6 +170,14 @@ func (a *helmAddonApplier) WithPostApplyHook(postApplyHookFuncs ...postApplyHook
 func (a *helmAddonApplier) WithTakeOwnership() *helmAddonApplier {
 	a.opts = append(a.opts, func(o *applyOptions) {
 		o.takeOwnership = true
+	})
+
+	return a
+}
+
+func (a *helmAddonApplier) WithAnnotations(annotations map[string]string) *helmAddonApplier {
+	a.opts = append(a.opts, func(o *applyOptions) {
+		o.annotations = maps.Clone(annotations)
 	})
 
 	return a
@@ -236,8 +246,9 @@ func (a *helmAddonApplier) Apply(
 			Kind:       "HelmChartProxy",
 		},
 		ObjectMeta: metav1.ObjectMeta{
-			Namespace: targetCluster.Namespace,
-			Name:      fmt.Sprintf("%s-%s", a.config.defaultHelmReleaseName, clusterUUID),
+			Namespace:   targetCluster.Namespace,
+			Name:        fmt.Sprintf("%s-%s", a.config.defaultHelmReleaseName, clusterUUID),
+			Annotations: maps.Clone(applyOpts.annotations),
 		},
 		Spec: caaphv1.HelmChartProxySpec{
 			RepoURL:   a.helmChart.Repository,
