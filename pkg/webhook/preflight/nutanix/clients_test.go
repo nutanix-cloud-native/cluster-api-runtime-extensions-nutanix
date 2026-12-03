@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	convergedv4 "github.com/nutanix-cloud-native/prism-go-client/converged/v4"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -118,6 +119,63 @@ func TestCallWithContext(t *testing.T) {
 
 			if gotVal != tt.wantVal {
 				t.Errorf("callWithContext() gotVal = %s, wantVal %s", gotVal, tt.wantVal)
+			}
+		})
+	}
+}
+
+func TestClientWrapperFilesNFSVersionFromPC(t *testing.T) {
+	t.Parallel()
+
+	const fileServer = "files.example.com"
+	testError := errors.New("test error")
+
+	tests := []struct {
+		name        string
+		nfsVersion  convergedv4.FilesNFSVersion
+		err         error
+		wantVersion convergedv4.FilesNFSVersion
+		wantErr     error
+	}{
+		{
+			name:        "returns Files NFS version",
+			nfsVersion:  convergedv4.FilesNFSVersionV3V4,
+			wantVersion: convergedv4.FilesNFSVersionV3V4,
+		},
+		{
+			name:        "returns Files client error",
+			nfsVersion:  convergedv4.FilesNFSVersionUnknown,
+			err:         testError,
+			wantVersion: convergedv4.FilesNFSVersionUnknown,
+			wantErr:     testError,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var gotFileServer string
+			wrapper := &clientWrapper{
+				FilesNFSVersionFromPCFunc: func(
+					ctx context.Context,
+					identifier string,
+				) (convergedv4.FilesNFSVersion, error) {
+					gotFileServer = identifier
+					return tt.nfsVersion, tt.err
+				},
+			}
+
+			gotVersion, gotErr := wrapper.FilesNFSVersionFromPC(context.Background(), fileServer)
+
+			if !errors.Is(gotErr, tt.wantErr) {
+				t.Errorf("FilesNFSVersionFromPC() error = %v, wantErr %v", gotErr, tt.wantErr)
+			}
+			if gotVersion != tt.wantVersion {
+				t.Errorf("FilesNFSVersionFromPC() version = %q, want %q", gotVersion, tt.wantVersion)
+			}
+			if gotFileServer != fileServer {
+				t.Errorf("FilesNFSVersionFromPC() identifier = %q, want %q", gotFileServer, fileServer)
 			}
 		})
 	}

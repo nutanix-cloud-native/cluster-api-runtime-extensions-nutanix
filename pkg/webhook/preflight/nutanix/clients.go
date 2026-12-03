@@ -157,6 +157,14 @@ type client interface {
 	) (
 		*netv4.ListSubnetsApiResponse, error,
 	)
+
+	FilesNFSVersionFromPC(
+		ctx context.Context,
+		identifier string,
+	) (
+		convergedv4.FilesNFSVersion,
+		error,
+	)
 }
 
 // clientWrapper implements the client interface and wraps converged v4 client.
@@ -265,6 +273,14 @@ type clientWrapper struct {
 		args ...map[string]any,
 	) (
 		*netv4.ListSubnetsApiResponse, error,
+	)
+
+	FilesNFSVersionFromPCFunc func(
+		ctx context.Context,
+		identifier string,
+	) (
+		convergedv4.FilesNFSVersion,
+		error,
 	)
 }
 
@@ -529,6 +545,12 @@ func newClient(
 				return nil, fmt.Errorf("failed to set subnets response data: %w", err)
 			}
 			return resp, nil
+		},
+		FilesNFSVersionFromPCFunc: func(
+			ctx context.Context,
+			identifier string,
+		) (convergedv4.FilesNFSVersion, error) {
+			return convergedc.FilesNFSVersionFromPC(ctx, identifier)
 		},
 	}, nil
 }
@@ -859,6 +881,18 @@ func (c *clientWrapper) ListSubnets(
 			select_,
 			args...,
 		)
+	})
+}
+
+func (c *clientWrapper) FilesNFSVersionFromPC(
+	ctx context.Context,
+	identifier string,
+) (
+	convergedv4.FilesNFSVersion,
+	error,
+) {
+	return callWithContext(ctx, func() (convergedv4.FilesNFSVersion, error) {
+		return c.FilesNFSVersionFromPCFunc(ctx, identifier)
 	})
 }
 
