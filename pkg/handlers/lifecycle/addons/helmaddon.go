@@ -333,6 +333,14 @@ func (a *helmAddonApplier) Delete(
 	return nil
 }
 
+// Keep single-resource waiter timeout strictly below server.DefaultLifecycleHookHandlerTimeout (25s)
+// so waitToBeReady returns an addon-specific error before the server handler deadline fires
+// (multi-step handlers remain bounded overall by server.DefaultLifecycleHookHandlerTimeout).
+const (
+	defaultWaitInterval = 2 * time.Second
+	defaultWaitTimeout  = 20 * time.Second
+)
+
 func waitToBeReady(
 	ctx context.Context,
 	client ctrlclient.Client,
@@ -349,8 +357,8 @@ func waitToBeReady(
 				}
 				return apimeta.IsStatusConditionTrue(obj.GetConditions(), clusterv1.ReadyCondition), nil
 			},
-			Interval: 5 * time.Second,
-			Timeout:  30 * time.Second,
+			Interval: defaultWaitInterval,
+			Timeout:  defaultWaitTimeout,
 		},
 	); err != nil {
 		return fmt.Errorf(
