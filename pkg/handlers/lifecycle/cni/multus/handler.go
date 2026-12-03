@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"github.com/spf13/pflag"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	runtimehooksv1 "sigs.k8s.io/cluster-api/api/runtime/hooks/v1alpha1"
@@ -18,15 +19,15 @@ import (
 	commonhandlers "github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/common/pkg/capi/clustertopology/handlers"
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/common/pkg/capi/clustertopology/handlers/lifecycle"
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/common/pkg/capi/clustertopology/variables"
-	capiutils "github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/common/pkg/capi/utils"
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/pkg/handlers/lifecycle/addons"
+	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/pkg/handlers/lifecycle/cni"
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/pkg/handlers/lifecycle/config"
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/pkg/handlers/options"
+	handlersutils "github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/pkg/handlers/utils"
 )
 
 const (
-	defaultMultusReleaseName = "multus"
-	defaultMultusNamespace   = metav1.NamespaceSystem
+	defaultMultusNamespace = metav1.NamespaceSystem
 )
 
 type MultusConfig struct {
@@ -41,7 +42,7 @@ func NewMultusConfig(globalOptions *options.GlobalOptions) *MultusConfig {
 		helmAddonConfig: addons.NewHelmAddonConfig(
 			"default-multus-values-template",
 			defaultMultusNamespace,
-			defaultMultusReleaseName,
+			cni.DefaultMultusReleaseName,
 		),
 	}
 }
@@ -108,30 +109,14 @@ func (m *MultusHandler) apply(
 	resp *runtimehooksv1.CommonResponse,
 ) {
 	clusterKey := ctrlclient.ObjectKeyFromObject(cluster)
+	log := ctrl.LoggerFrom(ctx).WithValues("cluster", clusterKey)
 
-	log := ctrl.LoggerFrom(ctx).WithValues(
-		"cluster",
-		clusterKey,
-	)
-
-	// Check if Multus is supported for this cloud provider
-	provider := capiutils.GetProvider(cluster)
-	if provider != "eks" && provider != "nutanix" {
-		log.V(5).Info(
-			"Multus is not supported for this cloud provider. Skipping Multus deployment.",
-		)
-		return
-	}
-
-	log.Info(fmt.Sprintf("Cluster is %s. Checking CNI configuration for Multus deployment.", provider))
-
-	// Read CNI configuration to detect which CNI is deployed
 	varMap := variables.ClusterVariablesToVariablesMap(cluster.Spec.Topology.Variables)
-
 	cniVar, err := variables.Get[v1alpha1.CNI](
 		varMap,
 		v1alpha1.ClusterConfigVariableName,
-		[]string{"addons", v1alpha1.CNIVariableName}...,
+		"addons",
+		v1alpha1.CNIVariableName,
 	)
 	if err != nil {
 		if variables.IsNotFoundError(err) {
@@ -144,32 +129,83 @@ func (m *MultusHandler) apply(
 		return
 	}
 
-	log.Info(fmt.Sprintf("Auto-deploying Multus for %s cluster with %s CNI", provider, cniVar.Provider))
+	if cniVar.Multus == nil {
+		if !cni.SupportsBrownfieldImplicitMultus(cluster) {
+			log.V(5).Info("Multus is not enabled in cluster config. Skipping Multus deployment.")
+			return
+		}
 
-	// Get helm chart configuration
+		hcpKey, active, err := cni.HasActiveMultusHelmChartProxy(ctx, m.client, cluster)
+		if err != nil {
+			log.Error(err, "failed to check brownfield Multus HelmChartProxy")
+			resp.SetStatus(runtimehooksv1.ResponseStatusFailure)
+			resp.SetMessage(fmt.Sprintf("failed to check existing Multus deployment: %v", err))
+			return
+		}
+		if !active {
+			log.V(5).Info("Multus is not enabled and no active brownfield Multus HelmChartProxy exists. Skipping.")
+			return
+		}
+
+		log.Info(
+			"Reconciling brownfield implicit Multus deployment with default configuration",
+			"helmChartProxy",
+			hcpKey,
+			"cniProvider",
+			cniVar.Provider,
+		)
+	} else {
+		log.Info("Deploying opted-in Multus addon", "cniProvider", cniVar.Provider)
+	}
+
 	helmChart, err := m.helmChartInfoGetter.For(ctx, log, config.Multus)
 	if err != nil {
-		log.Error(
-			err,
-			"failed to get configmap with helm settings",
-		)
+		log.Error(err, "failed to get configmap with helm settings")
 		resp.SetStatus(runtimehooksv1.ResponseStatusFailure)
-		resp.SetMessage(
-			fmt.Sprintf("failed to get configuration to create helm addon: %v",
-				err,
-			),
-		)
+		resp.SetMessage(fmt.Sprintf("failed to get configuration to create helm addon: %v", err))
 		return
 	}
 
-	// Create and apply helm addon using existing addons package
 	targetNamespace := m.config.DefaultsNamespace()
-	strategy := addons.NewHelmAddonApplier(
-		m.config.helmAddonConfig,
-		m.client,
-		helmChart,
-	).
-		WithValueTemplater(templateValuesFunc(cniVar)).
+	addonCfg := m.config.helmAddonConfig
+	isCustomValues := cniVar.Multus != nil && cniVar.Multus.Values != nil && cniVar.Multus.Values.SourceRef != nil
+
+	if isCustomValues {
+		sourceRef := cniVar.Multus.Values.SourceRef
+		targetNamespace = cluster.Namespace
+		addonCfg = addons.NewHelmAddonConfig(
+			sourceRef.Name,
+			defaultMultusNamespace,
+			cni.DefaultMultusReleaseName,
+		)
+
+		if err := handlersutils.EnsureClusterOwnerReferenceForObject(
+			ctx,
+			m.client,
+			corev1.TypedLocalObjectReference{
+				Kind: sourceRef.Kind,
+				Name: sourceRef.Name,
+			},
+			cluster,
+		); err != nil {
+			log.Error(
+				err,
+				"error updating Cluster's owner reference on Multus helm values source object",
+				"name",
+				sourceRef.Name,
+				"kind",
+				sourceRef.Kind,
+			)
+			resp.SetStatus(runtimehooksv1.ResponseStatusFailure)
+			resp.SetMessage(
+				fmt.Sprintf("failed to set Cluster's owner reference on Multus helm values source object: %v", err),
+			)
+			return
+		}
+	}
+
+	strategy := addons.NewHelmAddonApplier(addonCfg, m.client, helmChart).
+		WithValueTemplater(templateValuesFunc(cniVar, isCustomValues)).
 		WithDefaultWaiter()
 
 	if err := strategy.Apply(ctx, cluster, targetNamespace, log); err != nil {

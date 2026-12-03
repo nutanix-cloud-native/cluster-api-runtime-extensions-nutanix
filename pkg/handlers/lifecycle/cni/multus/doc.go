@@ -1,24 +1,14 @@
 // Copyright 2024 Nutanix. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-// Package multus provides a standalone lifecycle handler for Multus CNI that automatically
-// deploys Multus when:
-// - The cluster is on either Nutanix or EKS cloud provider
-// - A supported CNI provider is configured (Cilium or Calico)
+// Package multus provides a lifecycle handler for the optional Multus meta-CNI addon.
 //
-// MultusHandler implements the cluster lifecycle hooks and:
-// - Detects the cloud provider from the cluster infrastructure
-// - Reads CNI configuration from cluster variables
-// - Gets the readiness socket path for the configured CNI (via cni.ReadinessSocketPath)
-// - Automatically deploys Multus with socket-based configuration
+// On new clusters across all providers (AWS, Docker, EKS, and Nutanix), Multus is explicitly
+// opt-in via clusterConfig.addons.cni.multus and supports custom Helm values via
+// clusterConfig.addons.cni.multus.values.sourceRef while preserving primary-CNI readiness
+// socket waiting and unbounded memory limits unless explicitly overridden.
 //
-// helmAddonStrategy is the internal strategy that handles:
-// - Templating Helm values with the CNI socket path
-// - Deploying Multus using HelmAddon strategy with Go template-based values
-//
-// Multus relies on the readinessIndicatorFile configuration to wait for the primary CNI
-// to be ready, eliminating the need for explicit wait logic in the strategy.
-//
-// This package does NOT expose Multus in the API - it's an internal addon
-// that deploys automatically based on cloud provider and CNI selection.
+// For brownfield Nutanix and EKS clusters where Multus was previously deployed implicitly,
+// MultusHandler continues reconciling an existing active multus-<cluster-uuid> HelmChartProxy
+// with default values without mutating Cluster.spec.
 package multus
