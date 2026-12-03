@@ -72,7 +72,7 @@ func HasActiveMultusHelmChartProxy(
 	ctx context.Context,
 	reader ctrlclient.Reader,
 	cluster *clusterv1.Cluster,
-) (ctrlclient.ObjectKey, bool, error) {
+) (key ctrlclient.ObjectKey, active bool, err error) {
 	key, ok := MultusHelmChartProxyKey(cluster)
 	if !ok {
 		return ctrlclient.ObjectKey{}, false, nil

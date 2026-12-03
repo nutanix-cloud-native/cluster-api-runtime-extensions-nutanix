@@ -221,7 +221,12 @@ func TestMultusHandler_GreenfieldOptOutSkipsAllProviders(t *testing.T) {
 				Namespace: testClusterNamespace,
 				Name:      "multus-" + testClusterUUID,
 			}, hcp)
-			assert.True(t, apierrors.IsNotFound(err), "expected no multus HelmChartProxy for greenfield %s cluster", provider)
+			assert.True(
+				t,
+				apierrors.IsNotFound(err),
+				"expected no multus HelmChartProxy for greenfield %s cluster",
+				provider,
+			)
 		})
 	}
 }
@@ -237,7 +242,11 @@ func TestMultusHandler_GreenfieldOptInDeploysAcrossAllProvidersAndCNIs(t *testin
 		{provider: "aws", cniName: v1alpha1.CNIProviderCilium, wantSocket: "/run/cilium/cilium.sock"},
 		{provider: "docker", cniName: v1alpha1.CNIProviderCilium, wantSocket: "/run/cilium/cilium.sock"},
 		{provider: "eks", cniName: v1alpha1.CNIProviderCalico, wantSocket: "/var/run/calico/cni-server.sock"},
-		{provider: "nutanix", cniName: v1alpha1.CNIProviderFlow, wantSocket: "/var/run/ovn-kubernetes/cni/ovn-cni-server.sock"},
+		{
+			provider:   "nutanix",
+			cniName:    v1alpha1.CNIProviderFlow,
+			wantSocket: "/var/run/ovn-kubernetes/cni/ovn-cni-server.sock",
+		},
 	}
 
 	for _, tc := range cases {
@@ -447,15 +456,17 @@ func TestMultusHandler_BrownfieldSupport(t *testing.T) {
 func TestMultusHandler_CustomValuesConfigMapMergesOperationalDefaults(t *testing.T) {
 	t.Parallel()
 
-	t.Run("injects readinessIndicatorFile and resources.limits.memory null when omitted and sets OwnerReference", func(t *testing.T) {
-		t.Parallel()
-		customCM := &corev1.ConfigMap{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      "workload-1-multus-helm-values",
-				Namespace: testClusterNamespace,
-			},
-			Data: map[string]string{
-				"values.yaml": `nodeSelector:
+	t.Run(
+		"injects readinessIndicatorFile and resources.limits.memory null when omitted and sets OwnerReference",
+		func(t *testing.T) {
+			t.Parallel()
+			customCM := &corev1.ConfigMap{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "workload-1-multus-helm-values",
+					Namespace: testClusterNamespace,
+				},
+				Data: map[string]string{
+					"values.yaml": `nodeSelector:
   network-role: secondary
 daemonConfig:
   logLevel: error
@@ -463,67 +474,68 @@ resources:
   limits:
     cpu: 200m
 `,
-			},
-		}
-		cluster := newTestCluster(t, "nutanix", &v1alpha1.CNI{
-			Provider: v1alpha1.CNIProviderCilium,
-			GenericCNI: v1alpha1.GenericCNI{
-				Strategy: v1alpha1.AddonStrategyHelmAddon,
-				Multus: &v1alpha1.Multus{
-					AddonConfig: v1alpha1.AddonConfig{
-						Values: &v1alpha1.AddonValues{
-							SourceRef: &v1alpha1.ValuesReference{
-								Kind: "ConfigMap",
-								Name: customCM.Name,
+				},
+			}
+			cluster := newTestCluster(t, "nutanix", &v1alpha1.CNI{
+				Provider: v1alpha1.CNIProviderCilium,
+				GenericCNI: v1alpha1.GenericCNI{
+					Strategy: v1alpha1.AddonStrategyHelmAddon,
+					Multus: &v1alpha1.Multus{
+						AddonConfig: v1alpha1.AddonConfig{
+							Values: &v1alpha1.AddonValues{
+								SourceRef: &v1alpha1.ValuesReference{
+									Kind: "ConfigMap",
+									Name: customCM.Name,
+								},
 							},
 						},
 					},
 				},
-			},
-		})
-		objs := append(newDefaultSystemConfigMaps(t), cluster, customCM)
-		cl := newFakeClientMarkingHelmChartProxyReady(t, objs...)
-		h := newMultusHandlerWithDefaultsNamespace(t, cl)
+			})
+			objs := append(newDefaultSystemConfigMaps(t), cluster, customCM)
+			cl := newFakeClientMarkingHelmChartProxyReady(t, objs...)
+			h := newMultusHandlerWithDefaultsNamespace(t, cl)
 
-		resp := &runtimehooksv1.AfterControlPlaneInitializedResponse{}
-		h.AfterControlPlaneInitialized(t.Context(), &runtimehooksv1.AfterControlPlaneInitializedRequest{
-			Cluster: *cluster,
-		}, resp)
-		require.Equal(t, runtimehooksv1.ResponseStatusSuccess, resp.Status, resp.Message)
+			resp := &runtimehooksv1.AfterControlPlaneInitializedResponse{}
+			h.AfterControlPlaneInitialized(t.Context(), &runtimehooksv1.AfterControlPlaneInitializedRequest{
+				Cluster: *cluster,
+			}, resp)
+			require.Equal(t, runtimehooksv1.ResponseStatusSuccess, resp.Status, resp.Message)
 
-		updatedCM := &corev1.ConfigMap{}
-		require.NoError(t, cl.Get(t.Context(), ctrlclient.ObjectKeyFromObject(customCM), updatedCM))
-		require.Len(t, updatedCM.OwnerReferences, 1)
-		assert.Equal(t, cluster.Name, updatedCM.OwnerReferences[0].Name)
-		assert.Equal(t, cluster.UID, updatedCM.OwnerReferences[0].UID)
+			updatedCM := &corev1.ConfigMap{}
+			require.NoError(t, cl.Get(t.Context(), ctrlclient.ObjectKeyFromObject(customCM), updatedCM))
+			require.Len(t, updatedCM.OwnerReferences, 1)
+			assert.Equal(t, cluster.Name, updatedCM.OwnerReferences[0].Name)
+			assert.Equal(t, cluster.UID, updatedCM.OwnerReferences[0].UID)
 
-		hcp := &caaphv1.HelmChartProxy{}
-		require.NoError(t, cl.Get(t.Context(), ctrlclient.ObjectKey{
-			Namespace: testClusterNamespace,
-			Name:      "multus-" + testClusterUUID,
-		}, hcp))
+			hcp := &caaphv1.HelmChartProxy{}
+			require.NoError(t, cl.Get(t.Context(), ctrlclient.ObjectKey{
+				Namespace: testClusterNamespace,
+				Name:      "multus-" + testClusterUUID,
+			}, hcp))
 
-		var rendered map[string]any
-		require.NoError(t, yaml.Unmarshal([]byte(hcp.Spec.ValuesTemplate), &rendered))
+			var rendered map[string]any
+			require.NoError(t, yaml.Unmarshal([]byte(hcp.Spec.ValuesTemplate), &rendered))
 
-		nodeSelector, ok := rendered["nodeSelector"].(map[string]any)
-		require.True(t, ok)
-		assert.Equal(t, "secondary", nodeSelector["network-role"])
+			nodeSelector, ok := rendered["nodeSelector"].(map[string]any)
+			require.True(t, ok)
+			assert.Equal(t, "secondary", nodeSelector["network-role"])
 
-		daemonCfg, ok := rendered["daemonConfig"].(map[string]any)
-		require.True(t, ok)
-		assert.Equal(t, "error", daemonCfg["logLevel"])
-		assert.Equal(t, "/run/cilium/cilium.sock", daemonCfg["readinessIndicatorFile"])
+			daemonCfg, ok := rendered["daemonConfig"].(map[string]any)
+			require.True(t, ok)
+			assert.Equal(t, "error", daemonCfg["logLevel"])
+			assert.Equal(t, "/run/cilium/cilium.sock", daemonCfg["readinessIndicatorFile"])
 
-		resources, ok := rendered["resources"].(map[string]any)
-		require.True(t, ok)
-		limits, ok := resources["limits"].(map[string]any)
-		require.True(t, ok)
-		assert.Equal(t, "200m", limits["cpu"])
-		memVal, memPresent := limits["memory"]
-		assert.True(t, memPresent, "expected resources.limits.memory key to be present as null")
-		assert.Nil(t, memVal)
-	})
+			resources, ok := rendered["resources"].(map[string]any)
+			require.True(t, ok)
+			limits, ok := resources["limits"].(map[string]any)
+			require.True(t, ok)
+			assert.Equal(t, "200m", limits["cpu"])
+			memVal, memPresent := limits["memory"]
+			assert.True(t, memPresent, "expected resources.limits.memory key to be present as null")
+			assert.Nil(t, memVal)
+		},
+	)
 
 	t.Run("preserves explicit empty readinessIndicatorFile and explicit memory limit", func(t *testing.T) {
 		t.Parallel()

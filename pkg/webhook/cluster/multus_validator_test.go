@@ -113,7 +113,9 @@ var _ = Describe("MultusValidator", func() {
 
 		clAbsent := fake.NewClientBuilder().WithScheme(scheme).Build()
 		vAbsent := NewMultusValidator(clAbsent, decoder)
-		Expect(vAbsent.Validator()(context.Background(), makeUpdateRequest(oldCluster, newCluster)).Allowed).To(BeTrue())
+		Expect(
+			vAbsent.Validator()(context.Background(), makeUpdateRequest(oldCluster, newCluster)).Allowed,
+		).To(BeTrue())
 
 		now := metav1.Now()
 		deletingHCP := &caaphv1.HelmChartProxy{
@@ -126,7 +128,9 @@ var _ = Describe("MultusValidator", func() {
 		}
 		clDeleting := fake.NewClientBuilder().WithScheme(scheme).WithObjects(deletingHCP).Build()
 		vDeleting := NewMultusValidator(clDeleting, decoder)
-		Expect(vDeleting.Validator()(context.Background(), makeUpdateRequest(oldCluster, newCluster)).Allowed).To(BeTrue())
+		Expect(
+			vDeleting.Validator()(context.Background(), makeUpdateRequest(oldCluster, newCluster)).Allowed,
+		).To(BeTrue())
 	})
 
 	It("allows updates on brownfield clusters where multus remained nil despite an active HelmChartProxy", func() {

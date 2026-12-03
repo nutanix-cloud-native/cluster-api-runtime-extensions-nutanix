@@ -110,10 +110,10 @@ docs/content/addons/
 
 **Steps**:
 
-- [ ] **Step 1 (Red)**: Update `pkg/handlers/lifecycle/cni/variables_test.go` with `TestVariableValidation_EKS` and Multus cases (`Multus: &v1alpha1.Multus{}`, custom `Values.SourceRef`, invalid `Values.SourceRef.Kind` / empty `Name` expecting error, plus `Flow` + `Multus` on Nutanix), and update `nutanixflow/handler_test.go` literals for `GenericCNI`. Confirm `go test ./pkg/handlers/lifecycle/cni/` fails before API types exist.
-- [ ] **Step 2 (Green)**: Extract `GenericCNI` and define `Multus` (inlined `AddonConfig`, no `Strategy`) in `api/v1alpha1/addon_types.go`; inline `GenericCNI` into `CNI` and `NutanixCNI`.
-- [ ] **Step 3**: Run `make go-generate` and verify CRDs and deepcopy regenerate cleanly with zero changes outside `api/v1alpha1/`.
-- [ ] **Step 4**: Run `(cd api && go test ./...)` and `go test ./pkg/handlers/lifecycle/cni/ ./pkg/handlers/lifecycle/cni/nutanixflow/` and confirm pass (`FR-001`, `FR-002`, `SC-001`).
+- [x] **Step 1 (Red)**: Update `pkg/handlers/lifecycle/cni/variables_test.go` with `TestVariableValidation_EKS` and Multus cases (`Multus: &v1alpha1.Multus{}`, custom `Values.SourceRef`, invalid `Values.SourceRef.Kind` / empty `Name` expecting error, plus `Flow` + `Multus` on Nutanix), and update `nutanixflow/handler_test.go` literals for `GenericCNI`. Confirm `go test ./pkg/handlers/lifecycle/cni/` fails before API types exist.
+- [x] **Step 2 (Green)**: Extract `GenericCNI` and define `Multus` (inlined `AddonConfig`, no `Strategy`) in `api/v1alpha1/addon_types.go`; inline `GenericCNI` into `CNI` and `NutanixCNI`.
+- [x] **Step 3**: Run `make go-generate` and verify CRDs and deepcopy regenerate cleanly with zero changes outside `api/v1alpha1/`.
+- [x] **Step 4**: Run `(cd api && go test ./...)` and `go test ./pkg/handlers/lifecycle/cni/ ./pkg/handlers/lifecycle/cni/nutanixflow/` and confirm pass (`FR-001`, `FR-002`, `SC-001`).
 
 ---
 
@@ -134,16 +134,16 @@ docs/content/addons/
 
 **Steps**:
 
-- [ ] **Step 1 (Red)**: Write failing `testify` unit tests in:
+- [x] **Step 1 (Red)**: Write failing `testify` unit tests in:
   - `pkg/handlers/lifecycle/handlers_test.go`: `--cni.multus.helm-addon.default-values-template-configmap-name` flag registration and `helm template` rendering of `templates/deployment.yaml`.
   - `pkg/handlers/lifecycle/cni/cluster_test.go`: `SupportsBrownfieldImplicitMultus`, `MultusHelmChartProxyKey`, `HasActiveMultusHelmChartProxy` (not found, active, deleting with `DeletionTimestamp`, client error), and `IsMultusActive`.
   - `pkg/handlers/lifecycle/cni/multus/handler_test.go`: greenfield opt-in across AWS/Docker/EKS/Nutanix (`Cilium`, `Calico`, `Flow`), greenfield opt-out across all providers (including Nutanix/EKS), brownfield Nutanix/EKS upgrade reconciliation without mutating `Cluster.spec`, brownfield non-reconciliation on AWS/Docker or deleting `HelmChartProxy`, brownfield adoption of explicit `cni.multus`, custom `values.sourceRef` preserving both `daemonConfig.readinessIndicatorFile` and `resources.limits.memory: null` while respecting explicit overrides (including `readinessIndicatorFile: ""` and explicit `memory: 512Mi`), Cluster `OwnerReference` attachment, and error cases.
-- [ ] **Step 2 (Green)**:
+- [x] **Step 2 (Green)**:
   - Remove ignored `volumes` and `volumeMounts` blocks from `charts/cluster-api-runtime-extensions-nutanix/addons/cni/multus/values-template.yaml`.
   - Wire `h.multusConfig.AddFlags("cni.multus", flagSet)` in `pkg/handlers/lifecycle/handlers.go` and `--cni.multus.helm-addon.default-values-template-configmap-name` in `charts/cluster-api-runtime-extensions-nutanix/templates/deployment.yaml`.
   - Implement shared state helpers in `pkg/handlers/lifecycle/cni/cluster.go`.
   - Implement `templateValuesFunc` + default merging (`readinessIndicatorFile` and `resources.limits.memory: null`) in `pkg/handlers/lifecycle/cni/multus/template.go`, and update `pkg/handlers/lifecycle/cni/multus/handler.go` + `doc.go`.
-- [ ] **Step 3**: Run `go test -race ./pkg/handlers/lifecycle ./pkg/handlers/lifecycle/addons ./pkg/handlers/lifecycle/cni/...` (`FR-004`–`FR-008`, `SC-002`).
+- [x] **Step 3**: Run `go test -race ./pkg/handlers/lifecycle ./pkg/handlers/lifecycle/addons ./pkg/handlers/lifecycle/cni/...` (`FR-004`–`FR-008`, `SC-002`).
 
 ---
 
@@ -163,15 +163,15 @@ docs/content/addons/
 
 **Steps**:
 
-- [ ] **Step 1 (Red)**: Write failing tests in:
+- [x] **Step 1 (Red)**: Write failing tests in:
   - `pkg/handlers/lifecycle/cni/cilium/template_test.go` and `handler_integration_test.go`: `ValidateNonExclusiveCNIForMultus` and runtime `CiliumCNI.AfterControlPlaneInitialized` failure when custom Cilium values omit `cni.exclusive: false` alongside active Multus (both explicit and brownfield).
   - `pkg/webhook/cluster/multus_validator_test.go`: `Create` / `Delete` allowed, `Update` keeping `multus` allowed, brownfield `nil -> nil` allowed even with active `HelmChartProxy`, `non-nil -> nil` denied when active `multus-<uuid>` `HelmChartProxy` exists, `non-nil -> nil` allowed when `HelmChartProxy` is absent or has non-zero `DeletionTimestamp`, and malformed `oldCluster` allowed.
   - `pkg/webhook/cluster/cilium_configuration_validator_test.go`: explicit `cni.multus != nil` and brownfield Nutanix/EKS active `multus-<uuid>` `HelmChartProxy` requiring `cni.exclusive: false` (regardless of `kubeProxy.mode` or `SkipCiliumKubeProxyReplacementValidation`), custom Cilium `ConfigMap` using `.Provider` and `.EnableKubeProxyReplacement` (CAREN default Cilium template) succeeding, and `cni.strategy: ClusterResourceSet` skipped.
-- [ ] **Step 2 (Green)**:
+- [x] **Step 2 (Green)**:
   - Export `TemplateValues` and `ValidateNonExclusiveCNIForMultus` in `pkg/handlers/lifecycle/cni/cilium/template.go` and wire runtime validation into `pkg/handlers/lifecycle/cni/cilium/handler.go`.
   - Implement `pkg/webhook/cluster/multus_validator.go` and register in `pkg/webhook/cluster/validator.go`.
   - Update `pkg/webhook/cluster/cilium_configuration_validator.go` to call `cilium.TemplateValues`, `cilium.ValidateNonExclusiveCNIForMultus`, and `cni.IsMultusActive`, skipping `AddonStrategyClusterResourceSet`.
-- [ ] **Step 3**: Run `envtest`-backed `go test -race ./pkg/handlers/lifecycle/cni/cilium/... ./pkg/webhook/cluster/...` (`FR-009`, `FR-010`, `SC-002`).
+- [x] **Step 3**: Run `envtest`-backed `go test -race ./pkg/handlers/lifecycle/cni/cilium/... ./pkg/webhook/cluster/...` (`FR-009`, `FR-010`, `SC-002`).
 
 ---
 
@@ -188,12 +188,12 @@ docs/content/addons/
 
 **Steps**:
 
-- [ ] **Step 1 (Red)**: Write unit tests in `test/framework/oidc/multus_test.go` verifying `EnableMultusInClusterTemplate` injects `addons.cni.multus: {}` cleanly across AWS, Docker, and Nutanix quick-start templates and composes additively with `EnableAuthenticationInClusterTemplate` and `EnableServiceAccountIssuerInClusterTemplate`.
-- [ ] **Step 2 (Green)**:
+- [x] **Step 1 (Red)**: Write unit tests in `test/framework/oidc/multus_test.go` verifying `EnableMultusInClusterTemplate` injects `addons.cni.multus: {}` cleanly across AWS, Docker, and Nutanix quick-start templates and composes additively with `EnableAuthenticationInClusterTemplate` and `EnableServiceAccountIssuerInClusterTemplate`.
+- [x] **Step 2 (Green)**:
   - Implement `EnableMultusInClusterTemplate` in `test/framework/oidc/multus.go`.
   - Update `test/e2e/ownerreference_helpers.go` (`KubernetesReferenceAssertions[configMapKind]`), `test/e2e/cni_helpers.go` (`waitForMultusToBeReadyInWorkloadCluster` and `assertMultusNotDeployedInWorkloadCluster`), and `test/e2e/quick_start_test.go` (`enableMultusInFlavorTemplate` on `topology-cilium-helm-addon`).
   - Document Multus opt-in, custom `values.sourceRef` defaults (`readinessIndicatorFile` and `resources.limits.memory: null`), Cilium `cni.exclusive: false`, brownfield Nutanix/EKS upgrades, and day-2 removal in `docs/content/addons/cni.md`.
-- [ ] **Step 3**: Run `go test -race ./test/framework/oidc/...`, `go test -tags=e2e -run=^$ ./test/e2e/...`, and `markdownlint docs/content/addons/cni.md` (`FR-003`, `FR-011`, `FR-012`, `SC-004`).
+- [x] **Step 3**: Run `go test -race ./test/framework/oidc/...`, `go test -tags=e2e -run=^$ ./test/e2e/...`, and `markdownlint docs/content/addons/cni.md` (`FR-003`, `FR-011`, `FR-012`, `SC-004`).
 
 ---
 
@@ -201,6 +201,6 @@ docs/content/addons/
 
 **Steps**:
 
-- [ ] **Step 1**: Run `make go-generate`, `make examples.sync`, `make chart-docs`, `make lint`, full `envtest`-backed `go test -race` across `root`, `api`, and `common` modules, `helm template ... | yamllint --strict -c charts/lintconf.yaml -`, and markdownlint/license checks.
-- [ ] **Step 2**: Audit `git diff origin/main` against `FR-001`–`FR-013` and `SC-001`–`SC-004`, confirming zero edits under `pkg/handlers/*/mutation/` and zero `multus` entries in `examples/capi-quick-start/`.
-- [ ] **Step 3**: Push `jimmi/ncn-114516-opt-in-multus-e555` and create the pull request via `ManagePullRequest`.
+- [x] **Step 1**: Run `make go-generate`, `make examples.sync`, `make chart-docs`, `make lint`, full `envtest`-backed `go test -race` across `root`, `api`, and `common` modules, `helm template ... | yamllint --strict -c charts/lintconf.yaml -`, and markdownlint/license checks.
+- [x] **Step 2**: Audit `git diff origin/main` against `FR-001`–`FR-013` and `SC-001`–`SC-004`, confirming zero edits under `pkg/handlers/*/mutation/` and zero `multus` entries in `examples/capi-quick-start/`.
+- [x] **Step 3**: Push `jimmi/ncn-114516-opt-in-multus-e555` and create the pull request via `ManagePullRequest`.

@@ -80,7 +80,7 @@ func ValidateNonExclusiveCNIForMultus(renderedValues, namespace, configMapName s
 	}
 	if parsed.CNI == nil || parsed.CNI.Exclusive == nil || *parsed.CNI.Exclusive {
 		return fmt.Errorf(
-			"Multus is enabled, so Cilium ConfigMap %s/%s must set 'cni.exclusive: false' "+
+			"cilium ConfigMap %s/%s must set 'cni.exclusive: false' when Multus is active "+
 				"(Cilium defaults 'cni.exclusive' to true, which overwrites Multus CNI configuration)",
 			namespace,
 			configMapName,

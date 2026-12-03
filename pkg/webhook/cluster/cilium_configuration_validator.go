@@ -135,7 +135,7 @@ func getTemplatedCiliumValues(
 	client ctrlclient.Client,
 	cluster *clusterv1.Cluster,
 	cniCfg *v1alpha1.CNI,
-) (string, bool, error) {
+) (templatedValues string, found bool, err error) {
 	configMapName := cniCfg.Values.SourceRef.Name
 	configMapNamespace := cluster.Namespace
 
@@ -158,7 +158,7 @@ func getTemplatedCiliumValues(
 		return "", false, nil
 	}
 
-	templatedValues, err := cilium.TemplateValues(cluster, valuesYAML)
+	templatedValues, err = cilium.TemplateValues(cluster, valuesYAML)
 	if err != nil {
 		return "", false, fmt.Errorf(
 			"failed to template Cilium values from ConfigMap %s/%s: %w",
