@@ -205,8 +205,13 @@ var (
 			)
 		},
 		configMapKind: func(_ types.NamespacedName, owners []metav1.OwnerReference) error {
-			// The only configMaps considered here are those owned by a ClusterResourceSet.
-			return framework.HasExactOwners(owners, clusterResourceSetOwner)
+			// ConfigMaps in the cluster hierarchy are either owned by a ClusterResourceSet or by the Cluster
+			// (for custom Helm values ConfigMaps referenced via values.sourceRef).
+			return framework.HasOneOfExactOwners(
+				owners,
+				[]metav1.OwnerReference{clusterResourceSetOwner},
+				[]metav1.OwnerReference{clusterOwner},
+			)
 		},
 	}
 )

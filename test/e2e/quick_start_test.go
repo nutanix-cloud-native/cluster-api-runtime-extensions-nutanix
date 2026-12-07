@@ -177,6 +177,12 @@ var _ = Describe("Quick start", func() {
 													flavor,
 													clusterLocalTempDir,
 												)
+												enableMultusInFlavorTemplate(
+													testE2EConfig,
+													lowercaseProvider,
+													flavor,
+													clusterLocalTempDir,
+												)
 											}
 
 											clusterLocalClusterctlConfigPath = createClusterctlLocalRepository(
@@ -702,6 +708,40 @@ func enableServiceAccountIssuerInFlavorTemplate(
 	}
 	Fail(fmt.Sprintf("flavor %q not found for provider %q", flavor, lowercaseProvider))
 	return nil
+}
+
+func enableMultusInFlavorTemplate(
+	testE2EConfig *clusterctl.E2EConfig,
+	lowercaseProvider, flavor, tmpDir string,
+) {
+	target := "cluster-template-" + flavor + ".yaml"
+	for i := range testE2EConfig.Providers {
+		p := &testE2EConfig.Providers[i]
+		if p.Name != lowercaseProvider {
+			continue
+		}
+		for j := range p.Versions {
+			v := &p.Versions[j]
+			for k := range v.Files {
+				f := &v.Files[k]
+				if f.TargetName != target {
+					continue
+				}
+				raw, err := os.ReadFile(f.SourcePath)
+				Expect(err).ToNot(HaveOccurred(), "failed to read template %q", f.SourcePath)
+
+				patched, err := oidc.EnableMultusInClusterTemplate(raw)
+				Expect(err).ToNot(HaveOccurred(), "injecting addons.cni.multus into %q", f.SourcePath)
+
+				dst := filepath.Join(tmpDir, target)
+				Expect(os.WriteFile(dst, patched, 0o600)).To(Succeed())
+				f.SourcePath = dst
+				Logf("Pre-configured addons.cni.multus in %s/%s", lowercaseProvider, target)
+				return
+			}
+		}
+	}
+	Fail(fmt.Sprintf("flavor %q not found for provider %q", flavor, lowercaseProvider))
 }
 
 type ensureWorkloadClusterServiceAccountIssuerInput struct {

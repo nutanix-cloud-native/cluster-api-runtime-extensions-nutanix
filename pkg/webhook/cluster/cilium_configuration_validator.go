@@ -4,12 +4,9 @@
 package cluster
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"net/http"
-	"strings"
-	"text/template"
 
 	v1 "k8s.io/api/admission/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -21,6 +18,8 @@ import (
 
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/api/v1alpha1"
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/api/variables"
+	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/pkg/handlers/lifecycle/cni"
+	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/pkg/handlers/lifecycle/cni/cilium"
 )
 
 type advancedCiliumConfigurationValidator struct {
@@ -50,17 +49,11 @@ func (a *advancedCiliumConfigurationValidator) validate(
 	}
 
 	cluster := &clusterv1.Cluster{}
-	err := a.decoder.Decode(req, cluster)
-	if err != nil {
+	if err := a.decoder.Decode(req, cluster); err != nil {
 		return admission.Errored(http.StatusBadRequest, err)
 	}
 
 	if !cluster.Spec.Topology.IsDefined() {
-		return admission.Allowed("")
-	}
-
-	// Skip validation if the skip annotation is present
-	if hasSkipAnnotation(cluster) {
 		return admission.Allowed("")
 	}
 
@@ -72,41 +65,52 @@ func (a *advancedCiliumConfigurationValidator) validate(
 				err).Error(),
 		)
 	}
-
-	if clusterConfig == nil {
-		return admission.Allowed("")
-	}
-	// Skip validation if kube-proxy is not disabled.
-	if clusterConfig.KubeProxy == nil || clusterConfig.KubeProxy.Mode != v1alpha1.KubeProxyModeDisabled {
-		return admission.Allowed("")
-	}
-	// Skip validation if not using Cilium as CNI provider.
-	if clusterConfig.Addons == nil || clusterConfig.Addons.CNI == nil ||
-		clusterConfig.Addons.CNI.Provider != v1alpha1.CNIProviderCilium {
-		return admission.Allowed("")
-	}
-	// Skip validation if no custom values are specified.
-	if clusterConfig.Addons.CNI.Values == nil || clusterConfig.Addons.CNI.Values.SourceRef == nil {
+	if clusterConfig == nil || clusterConfig.Addons == nil || clusterConfig.Addons.CNI == nil {
 		return admission.Allowed("")
 	}
 
-	// Get the Cilium values from the ConfigMap.
-	ciliumValues, err := getCiliumValues(ctx, a.client, cluster, clusterConfig.Addons.CNI)
+	cniCfg := clusterConfig.Addons.CNI
+	if cniCfg.Provider != v1alpha1.CNIProviderCilium ||
+		cniCfg.Strategy == v1alpha1.AddonStrategyClusterResourceSet ||
+		cniCfg.Values == nil || cniCfg.Values.SourceRef == nil {
+		return admission.Allowed("")
+	}
+
+	needKPRCheck := !hasSkipAnnotation(cluster) &&
+		clusterConfig.KubeProxy != nil &&
+		clusterConfig.KubeProxy.Mode == v1alpha1.KubeProxyModeDisabled
+
+	needMultusCheck, err := cni.IsMultusActive(ctx, a.client, cluster, cniCfg)
+	if err != nil {
+		return admission.Errored(http.StatusInternalServerError, err)
+	}
+
+	if !needKPRCheck && !needMultusCheck {
+		return admission.Allowed("")
+	}
+
+	templatedValues, found, err := getTemplatedCiliumValues(ctx, a.client, cluster, cniCfg)
 	if err != nil {
 		return admission.Denied(err.Error())
 	}
-	// Skip validation if no values found.
-	if ciliumValues == nil {
+	if !found {
 		return admission.Allowed("")
 	}
 
-	// Validate that kubeProxyReplacement is enabled
-	if err := validateCiliumKubeProxyReplacement(
-		ciliumValues,
-		cluster.Namespace,
-		clusterConfig.Addons.CNI.Values.SourceRef.Name,
-	); err != nil {
-		return admission.Denied(err.Error())
+	configMapName := cniCfg.Values.SourceRef.Name
+	if needKPRCheck {
+		if err := validateCiliumKubeProxyReplacement(templatedValues, cluster.Namespace, configMapName); err != nil {
+			return admission.Denied(err.Error())
+		}
+	}
+	if needMultusCheck {
+		if err := cilium.ValidateNonExclusiveCNIForMultus(
+			templatedValues,
+			cluster.Namespace,
+			configMapName,
+		); err != nil {
+			return admission.Denied(err.Error())
+		}
 	}
 
 	return admission.Allowed("")
@@ -120,47 +124,19 @@ func hasSkipAnnotation(cluster *clusterv1.Cluster) bool {
 	return ok && val == "true"
 }
 
-// templateValues applies Go template expansion to the values string using only ControlPlaneEndpoint.
-func templateValues(cluster *clusterv1.Cluster, text string) (string, error) {
-	funcMap := template.FuncMap{
-		"trimPrefix": strings.TrimPrefix,
-	}
-	valuesTemplate, err := template.New("").Funcs(funcMap).Parse(text)
-	if err != nil {
-		return "", fmt.Errorf("failed to parse template: %w", err)
-	}
-
-	type input struct {
-		ControlPlaneEndpoint clusterv1.APIEndpoint
-	}
-
-	templateInput := input{
-		ControlPlaneEndpoint: cluster.Spec.ControlPlaneEndpoint,
-	}
-
-	var b bytes.Buffer
-	err = valuesTemplate.Execute(&b, templateInput)
-	if err != nil {
-		return "", fmt.Errorf("failed templating values: %w", err)
-	}
-
-	return b.String(), nil
-}
-
 type ciliumValues struct {
 	KubeProxyReplacement bool `json:"kubeProxyReplacement"`
 }
 
-// getCiliumValues retrieves and parses the Cilium values from a ConfigMap.
-// Returns nil if ConfigMap doesn't exist or values.yaml key is missing.
-// Returns error only for actual failures (permission errors, invalid YAML, etc.).
-func getCiliumValues(
+// getTemplatedCiliumValues retrieves and templates the Cilium values.yaml from a ConfigMap.
+// Returns found=false if the ConfigMap or values.yaml key does not exist.
+func getTemplatedCiliumValues(
 	ctx context.Context,
 	client ctrlclient.Client,
 	cluster *clusterv1.Cluster,
-	cni *v1alpha1.CNI,
-) (*ciliumValues, error) {
-	configMapName := cni.Values.SourceRef.Name
+	cniCfg *v1alpha1.CNI,
+) (templatedValues string, found bool, err error) {
+	configMapName := cniCfg.Values.SourceRef.Name
 	configMapNamespace := cluster.Namespace
 
 	configMap := &corev1.ConfigMap{
@@ -170,26 +146,21 @@ func getCiliumValues(
 		},
 	}
 
-	err := client.Get(ctx, ctrlclient.ObjectKeyFromObject(configMap), configMap)
-	if err != nil {
-		// ConfigMap doesn't exist - this is OK, return nil
+	if err := client.Get(ctx, ctrlclient.ObjectKeyFromObject(configMap), configMap); err != nil {
 		if err = ctrlclient.IgnoreNotFound(err); err != nil {
-			return nil, fmt.Errorf("failed to get ConfigMap %s/%s: %w", configMapNamespace, configMapName, err)
+			return "", false, fmt.Errorf("failed to get ConfigMap %s/%s: %w", configMapNamespace, configMapName, err)
 		}
-		return nil, nil
+		return "", false, nil
 	}
 
-	// Look for values.yaml key in the ConfigMap
 	valuesYAML, ok := configMap.Data["values.yaml"]
 	if !ok {
-		// values.yaml key doesn't exist - this is OK, return nil
-		return nil, nil
+		return "", false, nil
 	}
 
-	// Apply templating to the values
-	templatedValues, err := templateValues(cluster, valuesYAML)
+	templatedValues, err = cilium.TemplateValues(cluster, valuesYAML)
 	if err != nil {
-		return nil, fmt.Errorf(
+		return "", false, fmt.Errorf(
 			"failed to template Cilium values from ConfigMap %s/%s: %w",
 			configMapNamespace,
 			configMapName,
@@ -197,21 +168,19 @@ func getCiliumValues(
 		)
 	}
 
-	// Unmarshal the templated YAML
+	return templatedValues, true, nil
+}
+
+func validateCiliumKubeProxyReplacement(templatedValues, namespace, configMapName string) error {
 	values := &ciliumValues{}
 	if err := yaml.Unmarshal([]byte(templatedValues), values); err != nil {
-		return nil, fmt.Errorf(
+		return fmt.Errorf(
 			"failed to unmarshal Cilium values from ConfigMap %s/%s: %w",
-			configMapNamespace,
+			namespace,
 			configMapName,
 			err,
 		)
 	}
-
-	return values, nil
-}
-
-func validateCiliumKubeProxyReplacement(values *ciliumValues, namespace, configMapName string) error {
 	if !values.KubeProxyReplacement {
 		return fmt.Errorf(
 			"kube-proxy is disabled, but Cilium ConfigMap %s/%s does not have 'kubeProxyReplacement' enabled",

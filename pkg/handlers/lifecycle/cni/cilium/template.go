@@ -9,13 +9,15 @@ import (
 	"strings"
 	"text/template"
 
+	"k8s.io/apimachinery/pkg/util/yaml"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 
 	apivariables "github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/api/variables"
 	capiutils "github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/common/pkg/capi/utils"
 )
 
-func templateValues(cluster *clusterv1.Cluster, text string) (string, error) {
+// TemplateValues renders a Cilium Helm values template with CAREN's supported template inputs.
+func TemplateValues(cluster *clusterv1.Cluster, text string) (string, error) {
 	kubeProxyIsDisabled, err := apivariables.KubeProxyIsDisabled(cluster)
 	if err != nil {
 		return "", fmt.Errorf("failed to check if kube-proxy is disabled: %w", err)
@@ -52,6 +54,39 @@ func templateValues(cluster *clusterv1.Cluster, text string) (string, error) {
 	}
 
 	return b.String(), nil
+}
+
+func templateValues(cluster *clusterv1.Cluster, text string) (string, error) {
+	return TemplateValues(cluster, text)
+}
+
+type cniExclusivityValues struct {
+	CNI *struct {
+		Exclusive *bool `json:"exclusive"`
+	} `json:"cni"`
+}
+
+// ValidateNonExclusiveCNIForMultus verifies that rendered Cilium Helm values explicitly set
+// cni.exclusive: false so Cilium does not overwrite Multus's CNI configuration on cluster nodes.
+func ValidateNonExclusiveCNIForMultus(renderedValues, namespace, configMapName string) error {
+	parsed := &cniExclusivityValues{}
+	if err := yaml.Unmarshal([]byte(renderedValues), parsed); err != nil {
+		return fmt.Errorf(
+			"failed to unmarshal Cilium values from ConfigMap %s/%s: %w",
+			namespace,
+			configMapName,
+			err,
+		)
+	}
+	if parsed.CNI == nil || parsed.CNI.Exclusive == nil || *parsed.CNI.Exclusive {
+		return fmt.Errorf(
+			"cilium ConfigMap %s/%s must set 'cni.exclusive: false' when Multus is active "+
+				"(Cilium defaults 'cni.exclusive' to true, which overwrites Multus CNI configuration)",
+			namespace,
+			configMapName,
+		)
+	}
+	return nil
 }
 
 // https://docs.cilium.io/en/stable/operations/upgrade/#running-pre-flight-check-required

@@ -27,6 +27,7 @@ import (
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/common/pkg/capi/clustertopology/handlers/lifecycle"
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/common/pkg/capi/clustertopology/variables"
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/pkg/handlers/lifecycle/addons"
+	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/pkg/handlers/lifecycle/cni"
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/pkg/handlers/lifecycle/config"
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/pkg/handlers/options"
 	handlersutils "github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/pkg/handlers/utils"
@@ -216,12 +217,35 @@ func (c *CiliumCNI) apply(
 		}
 
 		helmValuesSourceRefName := c.config.helmAddonConfig.defaultValuesTemplateConfigMapName
+		valueTemplater := TemplateValues
 		if cniVar.Values != nil && cniVar.Values.SourceRef != nil {
 			helmValuesSourceRefName = cniVar.Values.SourceRef.Name
 			// Use cluster's namespace since Values.SourceRef is always a LocalObjectReference
 			targetNamespace = cluster.Namespace
 
-			err := handlersutils.EnsureClusterOwnerReferenceForObject(
+			multusActive, err := cni.IsMultusActive(ctx, c.client, cluster, &cniVar)
+			if err != nil {
+				log.Error(err, "failed to determine whether Multus is active for cluster")
+				resp.SetStatus(runtimehooksv1.ResponseStatusFailure)
+				resp.SetMessage(fmt.Sprintf("failed to check Multus state for Cilium validation: %v", err))
+				return
+			}
+			if multusActive {
+				cmName := helmValuesSourceRefName
+				cmNamespace := targetNamespace
+				valueTemplater = func(cl *clusterv1.Cluster, text string) (string, error) {
+					rendered, err := TemplateValues(cl, text)
+					if err != nil {
+						return "", err
+					}
+					if err := ValidateNonExclusiveCNIForMultus(rendered, cmNamespace, cmName); err != nil {
+						return "", err
+					}
+					return rendered, nil
+				}
+			}
+
+			err = handlersutils.EnsureClusterOwnerReferenceForObject(
 				ctx,
 				c.client,
 				corev1.TypedLocalObjectReference{
@@ -246,6 +270,7 @@ func (c *CiliumCNI) apply(
 						err,
 					),
 				)
+				return
 			}
 		}
 
@@ -287,7 +312,7 @@ func (c *CiliumCNI) apply(
 			c.client,
 			helmChart,
 		).
-			WithValueTemplater(templateValues).
+			WithValueTemplater(valueTemplater).
 			WithDefaultWaiter()
 	case "":
 		resp.SetStatus(runtimehooksv1.ResponseStatusFailure)
