@@ -25,6 +25,7 @@ import (
 
 	carenv1 "github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/api/v1alpha1"
 	apivariables "github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/api/variables"
+	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/common/pkg/capi/clustertopology/handlers/lifecycle"
 )
 
 const (
@@ -163,8 +164,10 @@ func TestBeforeClusterCreateStaticHostIsUntouched(t *testing.T) {
 	assert.True(t, err != nil, "a claim was created for a cluster that names its own address")
 }
 
-// The first pass creates the pool and the claim and reports a retry, because
-// the provider cannot have allocated an address yet.
+// The first pass creates the pool and the claim and asks to be called again,
+// because the provider cannot have allocated an address yet. That is a wait,
+// so it must be Success with RetryAfterSeconds: CAPI ignores RetryAfterSeconds
+// on Failure, and Success without it would let creation proceed with no address.
 func TestBeforeClusterCreateFirstPassCreatesAndRetries(t *testing.T) {
 	t.Parallel()
 
@@ -178,9 +181,9 @@ func TestBeforeClusterCreateFirstPassCreatesAndRetries(t *testing.T) {
 	New(c).BeforeClusterCreate(context.Background(),
 		&runtimehooksv1.BeforeClusterCreateRequest{Cluster: *cluster}, resp)
 
-	assert.Equal(t, runtimehooksv1.ResponseStatusFailure, resp.Status)
+	assert.Equal(t, runtimehooksv1.ResponseStatusSuccess, resp.Status)
 	assert.Equal(t, int32(retryAfterSeconds), resp.RetryAfterSeconds,
-		"the retry must be set on the typed response")
+		"a wait must block creation, so it needs a retry")
 	assert.Contains(t, resp.Message, "waiting for the API server address")
 
 	ctx := context.Background()
@@ -212,6 +215,31 @@ func TestBeforeClusterCreateFirstPassCreatesAndRetries(t *testing.T) {
 	assert.Equal(t, clusterName, claim.OwnerReferences[0].Name)
 	require.Len(t, pool.GetOwnerReferences(), 1)
 	assert.Equal(t, "Cluster", pool.GetOwnerReferences()[0].Kind)
+}
+
+// The hook runs behind CAREN's parallel aggregator, which decides what CAPI
+// receives. A wait must reach CAPI as Success with RetryAfterSeconds: if the
+// aggregator dropped the retry, CAPI would see a bare Success and create the
+// cluster before its API server address exists.
+func TestPendingReservationBlocksThroughTheParallelHook(t *testing.T) {
+	t.Parallel()
+
+	cluster := testCluster(t, "", &carenv1.ControlPlaneIPReservation{
+		Subnet:  "vlan170",
+		Cluster: new("pe-1"),
+	})
+	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(cluster).Build()
+
+	resp := &runtimehooksv1.BeforeClusterCreateResponse{}
+	lifecycle.ParallelBeforeClusterCreateHook("caren", New(c)).BeforeClusterCreate(
+		context.Background(),
+		&runtimehooksv1.BeforeClusterCreateRequest{Cluster: *cluster}, resp,
+	)
+
+	assert.Equal(t, runtimehooksv1.ResponseStatusSuccess, resp.Status)
+	assert.Equal(t, int32(retryAfterSeconds), resp.RetryAfterSeconds,
+		"a dropped retry would let CAPI create the cluster with no address")
+	assert.Contains(t, resp.Message, "waiting for the API server address")
 }
 
 // Once the provider has allocated an address the hook records it where
@@ -349,7 +377,7 @@ func TestBeforeClusterCreateRefusesThePrismCentralAddress(t *testing.T) {
 	assert.Empty(t, configuredHost(t, c), "the Prism Central address was recorded")
 }
 
-// A claim that points at an address that is not readable yet is a retry, not a
+// A claim that points at an address that is not readable yet is a wait, not a
 // failure, and must never be recorded.
 func TestBeforeClusterCreateWaitsForAnEmptyAddress(t *testing.T) {
 	t.Parallel()
@@ -362,7 +390,7 @@ func TestBeforeClusterCreateWaitsForAnEmptyAddress(t *testing.T) {
 	New(c).BeforeClusterCreate(context.Background(),
 		&runtimehooksv1.BeforeClusterCreateRequest{Cluster: *cluster}, resp)
 
-	assert.Equal(t, runtimehooksv1.ResponseStatusFailure, resp.Status)
+	assert.Equal(t, runtimehooksv1.ResponseStatusSuccess, resp.Status)
 	assert.Equal(t, int32(retryAfterSeconds), resp.RetryAfterSeconds)
 	assert.Empty(t, configuredHost(t, c))
 }
@@ -380,6 +408,7 @@ func TestBeforeClusterCreateRefusesANonAddress(t *testing.T) {
 		&runtimehooksv1.BeforeClusterCreateRequest{Cluster: *cluster}, resp)
 
 	assert.Equal(t, runtimehooksv1.ResponseStatusFailure, resp.Status)
+	assert.Zero(t, resp.RetryAfterSeconds, "CAPI ignores RetryAfterSeconds on Failure")
 	assert.Contains(t, resp.Message, "not an IP address")
 	assert.Empty(t, configuredHost(t, c))
 }

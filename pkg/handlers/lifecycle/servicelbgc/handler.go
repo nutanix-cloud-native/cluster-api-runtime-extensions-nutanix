@@ -25,8 +25,9 @@ import (
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/common/pkg/capi/clustertopology/handlers/lifecycle"
 )
 
-// retryAfterSeconds is how long CAPI waits before calling the hook again. The
-// sweep talks to Prism Central, so its failures are usually transient.
+// retryAfterSeconds is how long CAPI waits before calling the hook again while
+// LoadBalancer Services are still being deleted. CAPI honours it only on a
+// Success response; errors are retried by controller-runtime backoff instead.
 const retryAfterSeconds = 5
 
 type ServiceLoadBalancerGC struct {
@@ -154,13 +155,15 @@ func (s *ServiceLoadBalancerGC) BeforeClusterDelete(
 	}
 
 	err = deleteServicesWithLoadBalancer(ctx, remoteClient, log)
+	// While any Service remains, the CCM may still be holding and advertising
+	// its address. Sweeping Prism now would unreserve an address MetalLB is
+	// still announcing, which is the defect the sweep exists to prevent, so both
+	// cases below return before the sweep and it runs once they are gone.
 	switch {
-	case errors.Is(err, ErrFailedToDeleteService), errors.Is(err, ErrServicesStillExist):
-		// The Services are still there, so the CCM may still be holding and
-		// advertising their addresses. Sweeping Prism now would unreserve an
-		// address MetalLB is still announcing, which is the defect the sweep
-		// exists to prevent. Retry and sweep once they are gone.
-		resp.SetStatus(runtimehooksv1.ResponseStatusFailure)
+	case errors.Is(err, ErrServicesStillExist):
+		// A wait, not an error: CAPI's contract for "block and requeue" is
+		// Success with RetryAfterSeconds.
+		resp.SetStatus(runtimehooksv1.ResponseStatusSuccess)
 		resp.SetMessage(err.Error())
 		resp.SetRetryAfterSeconds(retryAfterSeconds)
 		return
@@ -208,7 +211,6 @@ func (s *ServiceLoadBalancerGC) releaseReservations(
 		log.Error(err, "Failed to build a Prism Central client for the reservation sweep")
 		resp.SetStatus(runtimehooksv1.ResponseStatusFailure)
 		resp.SetMessage(fmt.Sprintf("%v: %v", ErrFailedToReleaseReservations, err))
-		resp.SetRetryAfterSeconds(retryAfterSeconds)
 		return
 	}
 
@@ -226,7 +228,6 @@ func (s *ServiceLoadBalancerGC) releaseReservations(
 	if len(failures) > 0 {
 		resp.SetStatus(runtimehooksv1.ResponseStatusFailure)
 		resp.SetMessage(strings.Join(failures, "; "))
-		resp.SetRetryAfterSeconds(retryAfterSeconds)
 		return
 	}
 	resp.SetStatus(runtimehooksv1.ResponseStatusSuccess)

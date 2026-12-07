@@ -32,6 +32,7 @@ import (
 // retryAfterSeconds is how long CAPI waits before asking again while the
 // address is still being reserved. The reservation is a Prism task, so seconds
 // rather than milliseconds, and the hook must not block a worker waiting.
+// CAPI honours it only on a Success response; on Failure it is ignored.
 const retryAfterSeconds = 5
 
 // ErrAddressReservationFailed means the API server address could not be
@@ -69,14 +70,12 @@ func (h *ControlPlaneEndpointIPAM) Name() string {
 // BeforeClusterCreate reserves the API server address when the cluster asks for
 // one, and does nothing at all otherwise.
 //
-// The address must be in the cluster's topology variable before CAPI reconciles
-// the topology, because that is what templates kube-vip's static pod and what
-// the CNI and the CCM read. So this runs as a lifecycle hook and writes the
-// address back into controlPlaneEndpoint.host.
+// The address must exist before CAPI reconciles the topology, because that is
+// what templates kube-vip's static pod and what the CNI and the CCM read. So
+// this runs as a lifecycle hook that blocks creation until the address exists.
 //
 // Reserving is asynchronous: the claim is created, and if the provider has not
-// answered yet the hook reports a retry rather than waiting. CAPI calls it
-// again until the address exists.
+// answered yet the hook asks CAPI to call it again rather than waiting.
 func (h *ControlPlaneEndpointIPAM) BeforeClusterCreate(
 	ctx context.Context,
 	req *runtimehooksv1.BeforeClusterCreateRequest,
@@ -102,24 +101,25 @@ func (h *ControlPlaneEndpointIPAM) BeforeClusterCreate(
 	address, err := h.reserve(ctx, cluster, endpoint, reservation, log)
 	switch {
 	case errors.Is(err, errReservationPending):
+		// A wait, not an error. CAPI treats Success with RetryAfterSeconds as
+		// "blocked, ask again" and reports it as an Info condition; a Failure
+		// would be a reconcile error whose RetryAfterSeconds CAPI ignores.
 		log.Info("Waiting for the API server address to be reserved")
-		resp.SetStatus(runtimehooksv1.ResponseStatusFailure)
+		resp.SetStatus(runtimehooksv1.ResponseStatusSuccess)
 		resp.SetMessage(err.Error())
-		// Must be set on the typed response: the shared registry handler funnels
-		// through CommonResponse, which carries only status and message.
 		resp.SetRetryAfterSeconds(retryAfterSeconds)
 		return
 	case errors.Is(err, ErrIPAMProviderNotInstalled):
-		// Terminal. No RetryAfterSeconds, so the failure is reported once with a
-		// message naming the cause instead of looping.
+		// Terminal. Failure surfaces the cause as a reconcile error, and
+		// controller-runtime backs off, since only installing the provider helps.
 		log.Error(err, "Cannot reserve the API server address")
 		resp.SetStatus(runtimehooksv1.ResponseStatusFailure)
 		resp.SetMessage(err.Error())
 		return
 	case err != nil:
+		// No RetryAfterSeconds: CAPI ignores it on Failure and backs off instead.
 		resp.SetStatus(runtimehooksv1.ResponseStatusFailure)
 		resp.SetMessage(err.Error())
-		resp.SetRetryAfterSeconds(retryAfterSeconds)
 		return
 	}
 

@@ -545,9 +545,10 @@ func TestBeforeClusterDeleteSweepsWhenControlPlaneIsUnreachable(t *testing.T) {
 	}
 }
 
-// A Prism Central that cannot be reached must block deletion and retry, not
-// let the cluster go with its addresses still held.
-func TestBeforeClusterDeleteRetriesWhenPrismIsUnreachable(t *testing.T) {
+// A Prism Central that cannot be reached must block deletion, not let the
+// cluster go with its addresses still held. It is an error rather than a wait,
+// so it is a Failure and controller-runtime backs off and calls again.
+func TestBeforeClusterDeleteBlocksWhenPrismIsUnreachable(t *testing.T) {
 	t.Parallel()
 
 	scheme := runtime.NewScheme()
@@ -571,7 +572,7 @@ func TestBeforeClusterDeleteRetriesWhenPrismIsUnreachable(t *testing.T) {
 		&runtimehooksv1.BeforeClusterDeleteRequest{Cluster: *cluster}, resp)
 
 	assert.Equal(t, runtimehooksv1.ResponseStatusFailure, resp.Status)
-	assert.Greater(t, resp.RetryAfterSeconds, int32(0))
+	assert.Zero(t, resp.RetryAfterSeconds, "CAPI ignores RetryAfterSeconds on Failure")
 	assert.Contains(t, resp.Message, "prism central unreachable")
 }
 
