@@ -1,0 +1,10 @@
+agent: false
+operator:
+  enabled: false
+preflight:
+  enabled: true
+  envoy:
+    image:
+      useDigest: false
+  image:
+    useDigest: false
