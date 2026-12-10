@@ -12,6 +12,8 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	capiconstants "github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/common/pkg/capi/constants"
 )
 
 // ManagementCluster returns a Cluster object if c is pointing to a management cluster, otherwise returns nil.
@@ -121,9 +123,21 @@ func managementClusterFromBootstrapClient(
 	}
 }
 
-func GetProvider(cluster *clusterv1.Cluster) string {
+// GetProvider returns the Cluster's provider from its cluster.x-k8s.io/provider label.
+// It returns ProviderUndefined for a nil Cluster or a missing label, and ProviderUnknown for an unrecognized value.
+func GetProvider(cluster *clusterv1.Cluster) capiconstants.Provider {
 	if cluster == nil {
-		return ""
+		return capiconstants.ProviderUndefined
 	}
-	return cluster.GetLabels()[clusterv1.ProviderNameLabel]
+	switch p := capiconstants.Provider(cluster.GetLabels()[clusterv1.ProviderNameLabel]); p {
+	case capiconstants.ProviderUndefined,
+		capiconstants.ProviderNutanix,
+		capiconstants.ProviderHostAgent,
+		capiconstants.ProviderAWS,
+		capiconstants.ProviderEKS,
+		capiconstants.ProviderDocker:
+		return p
+	default:
+		return capiconstants.ProviderUnknown
+	}
 }

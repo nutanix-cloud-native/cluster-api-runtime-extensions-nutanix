@@ -18,6 +18,7 @@ import (
 	commonhandlers "github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/common/pkg/capi/clustertopology/handlers"
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/common/pkg/capi/clustertopology/handlers/lifecycle"
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/common/pkg/capi/clustertopology/variables"
+	capiconstants "github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/common/pkg/capi/constants"
 	capiutils "github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/common/pkg/capi/utils"
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/pkg/handlers/lifecycle/addons"
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/pkg/handlers/lifecycle/config"
@@ -116,7 +117,7 @@ func (m *MultusHandler) apply(
 
 	// Check if Multus is supported for this cloud provider
 	provider := capiutils.GetProvider(cluster)
-	if provider != "eks" && provider != "nutanix" {
+	if provider != capiconstants.ProviderEKS && provider != capiconstants.ProviderNutanix {
 		log.V(5).Info(
 			"Multus is not supported for this cloud provider. Skipping Multus deployment.",
 		)
