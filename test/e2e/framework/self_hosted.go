@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/klog/v2"
@@ -27,6 +28,7 @@ import (
 	"sigs.k8s.io/cluster-api/test/framework/bootstrap"
 	"sigs.k8s.io/cluster-api/test/framework/clusterctl"
 	"sigs.k8s.io/cluster-api/util"
+	"sigs.k8s.io/cluster-api/util/conditions"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -76,19 +78,23 @@ type SelfHostedSpecInput struct {
 	PostClusterMoved func(proxy capie2eframework.ClusterProxy, cluster *clusterv1.Cluster)
 }
 
+// SelfHostedSpecState holds the per-spec state tracked across BeforeEach, It, and AfterEach in SelfHostedSpec.
+type SelfHostedSpecState struct {
+	Input                   SelfHostedSpecInput
+	Namespace               *corev1.Namespace
+	CancelWatches           context.CancelFunc
+	ClusterResources        *clusterctl.ApplyClusterTemplateAndWaitResult
+	SelfHostedClusterProxy  capie2eframework.ClusterProxy
+	SelfHostedNamespace     *corev1.Namespace
+	SelfHostedCancelWatches context.CancelFunc
+	SelfHostedCluster       *clusterv1.Cluster
+}
+
 // SelfHostedSpec implements a test that verifies Cluster API creating a cluster, pivoting to a self-hosted cluster.
 func SelfHostedSpec(ctx context.Context, inputGetter func() SelfHostedSpecInput) {
 	var (
-		specName         = "self-hosted"
-		input            SelfHostedSpecInput
-		namespace        *corev1.Namespace
-		cancelWatches    context.CancelFunc
-		clusterResources *clusterctl.ApplyClusterTemplateAndWaitResult
-
-		selfHostedClusterProxy  capie2eframework.ClusterProxy
-		selfHostedNamespace     *corev1.Namespace
-		selfHostedCancelWatches context.CancelFunc
-		selfHostedCluster       *clusterv1.Cluster
+		specName = "self-hosted"
+		state    SelfHostedSpecState
 
 		controlPlaneMachineCount int64
 		workerMachineCount       int64
@@ -97,57 +103,60 @@ func SelfHostedSpec(ctx context.Context, inputGetter func() SelfHostedSpecInput)
 	)
 
 	BeforeEach(func() {
+		state = SelfHostedSpecState{}
 		Expect(ctx).NotTo(BeNil(), "ctx is required for %s spec", specName)
-		input = inputGetter()
-		Expect(input.E2EConfig).ToNot(
+		state.Input = inputGetter()
+		Expect(state.Input.E2EConfig).ToNot(
 			BeNil(),
 			"Invalid argument. input.E2EConfig can't be nil when calling %s spec", specName,
 		)
-		Expect(input.ClusterctlConfigPath).To(
+		Expect(state.Input.ClusterctlConfigPath).To(
 			BeAnExistingFile(),
 			"Invalid argument. input.ClusterctlConfigPath must be an existing file when calling %s spec", specName,
 		)
-		Expect(input.BootstrapClusterProxy).ToNot(
+		Expect(state.Input.BootstrapClusterProxy).ToNot(
 			BeNil(),
 			"Invalid argument. input.BootstrapClusterProxy can't be nil when calling %s spec", specName,
 		)
-		Expect(os.MkdirAll(input.ArtifactFolder, 0o750)).To(
+		Expect(os.MkdirAll(state.Input.ArtifactFolder, 0o750)).To(
 			Succeed(),
 			"Invalid argument. input.ArtifactFolder can't be created for %s spec", specName,
 		)
-		Expect(len(ptr.Deref(input.ClusterName, ""))).To(
+		Expect(len(ptr.Deref(state.Input.ClusterName, ""))).To(
 			BeNumerically("<=", 63),
-			"Invalid argument. input.ClusterName %q can't be longer than 63 characters", input.ClusterName,
+			"Invalid argument. input.ClusterName %q can't be longer than 63 characters", state.Input.ClusterName,
 		)
 
 		// Use KubernetesVersion if no upgrade step is defined by test input.
-		Expect(input.E2EConfig.Variables).To(HaveKey(capie2e.KubernetesVersion))
-		kubernetesVersion = input.E2EConfig.MustGetVariable(capie2e.KubernetesVersion)
+		Expect(state.Input.E2EConfig.Variables).To(HaveKey(capie2e.KubernetesVersion))
+		kubernetesVersion = state.Input.E2EConfig.MustGetVariable(capie2e.KubernetesVersion)
 
 		// Setup a Namespace where to host objects for this spec and create a watcher for the namespace events.
-		namespace, cancelWatches = setupSpecNamespace(
+		state.Namespace, state.CancelWatches = setupSpecNamespace(
 			ctx,
 			specName,
-			input.BootstrapClusterProxy,
-			input.ArtifactFolder,
+			state.Input.BootstrapClusterProxy,
+			state.Input.ArtifactFolder,
 		)
-		clusterResources = new(clusterctl.ApplyClusterTemplateAndWaitResult)
+		state.ClusterResources = new(clusterctl.ApplyClusterTemplateAndWaitResult)
 
-		if input.ControlPlaneMachineCount == nil {
+		if state.Input.ControlPlaneMachineCount == nil {
 			controlPlaneMachineCount = 1
 		} else {
-			controlPlaneMachineCount = *input.ControlPlaneMachineCount
+			controlPlaneMachineCount = *state.Input.ControlPlaneMachineCount
 		}
 
-		if input.WorkerMachineCount == nil {
+		if state.Input.WorkerMachineCount == nil {
 			workerMachineCount = 1
 		} else {
-			workerMachineCount = *input.WorkerMachineCount
+			workerMachineCount = *state.Input.WorkerMachineCount
 		}
 	})
 
 	It("Should pivot the bootstrap cluster to a self-hosted cluster", func() {
 		By("Creating a workload cluster")
+
+		input := state.Input
 
 		workloadClusterName := fmt.Sprintf("%s-%s", specName, util.RandomString(6))
 		if input.ClusterName != nil {
@@ -192,7 +201,7 @@ func SelfHostedSpec(ctx context.Context, inputGetter func() SelfHostedSpecInput)
 				KubeconfigPath:           input.BootstrapClusterProxy.GetKubeconfigPath(),
 				InfrastructureProvider:   infrastructureProvider,
 				Flavor:                   input.Flavor,
-				Namespace:                namespace.Name,
+				Namespace:                state.Namespace.Name,
 				ClusterName:              workloadClusterName,
 				KubernetesVersion:        kubernetesVersion,
 				ControlPlaneMachineCount: &controlPlaneMachineCount,
@@ -209,7 +218,7 @@ func SelfHostedSpec(ctx context.Context, inputGetter func() SelfHostedSpecInput)
 				specName,
 				"wait-worker-nodes",
 			),
-		}, clusterResources)
+		}, state.ClusterResources)
 
 		if infrastructureProvider == "docker" {
 			By("Loading CAPI runtime extensions image to the workload cluster")
@@ -220,9 +229,9 @@ func SelfHostedSpec(ctx context.Context, inputGetter func() SelfHostedSpecInput)
 		}
 
 		By("Turning the workload cluster into a management cluster")
-		cluster := clusterResources.Cluster
+		cluster := state.ClusterResources.Cluster
 		// Get a ClusterBroker so we can interact with the workload cluster
-		selfHostedClusterProxy = input.BootstrapClusterProxy.GetWorkloadCluster(
+		state.SelfHostedClusterProxy = input.BootstrapClusterProxy.GetWorkloadCluster(
 			ctx,
 			cluster.Namespace,
 			cluster.Name,
@@ -230,12 +239,12 @@ func SelfHostedSpec(ctx context.Context, inputGetter func() SelfHostedSpecInput)
 		)
 
 		capie2e.Byf("Creating a namespace for hosting the %s test spec", specName)
-		selfHostedNamespace, selfHostedCancelWatches = capie2eframework.CreateNamespaceAndWatchEvents(
+		state.SelfHostedNamespace, state.SelfHostedCancelWatches = capie2eframework.CreateNamespaceAndWatchEvents(
 			ctx,
 			capie2eframework.CreateNamespaceAndWatchEventsInput{
-				Creator:             selfHostedClusterProxy.GetClient(),
-				ClientSet:           selfHostedClusterProxy.GetClientSet(),
-				Name:                namespace.Name,
+				Creator:             state.SelfHostedClusterProxy.GetClient(),
+				ClientSet:           state.SelfHostedClusterProxy.GetClientSet(),
+				Name:                state.Namespace.Name,
 				LogFolder:           filepath.Join(input.ArtifactFolder, "clusters", "bootstrap"),
 				IgnoreAlreadyExists: true,
 			},
@@ -248,7 +257,7 @@ func SelfHostedSpec(ctx context.Context, inputGetter func() SelfHostedSpecInput)
 		clusterctl.InitManagementClusterAndWatchControllerLogs(
 			watchesCtx,
 			clusterctl.InitManagementClusterAndWatchControllerLogsInput{
-				ClusterProxy:         selfHostedClusterProxy,
+				ClusterProxy:         state.SelfHostedClusterProxy,
 				ClusterctlConfigPath: input.ClusterctlConfigPath,
 				CoreProvider: input.E2EConfig.GetProviderLatestVersionsByContract(
 					"*",
@@ -294,7 +303,7 @@ func SelfHostedSpec(ctx context.Context, inputGetter func() SelfHostedSpecInput)
 		}, "5s", "100ms").Should(BeNil(), "Failed to assert bootstrap API server stability")
 		Consistently(func() error {
 			kubeSystem := &corev1.Namespace{}
-			return selfHostedClusterProxy.GetClient().
+			return state.SelfHostedClusterProxy.GetClient().
 				Get(ctx, client.ObjectKey{Name: metav1.NamespaceSystem}, kubeSystem)
 		}, "5s", "100ms").Should(BeNil(), "Failed to assert self-hosted API server stability")
 
@@ -303,16 +312,16 @@ func SelfHostedSpec(ctx context.Context, inputGetter func() SelfHostedSpecInput)
 			LogFolder:            filepath.Join(input.ArtifactFolder, "clusters", "bootstrap"),
 			ClusterctlConfigPath: input.ClusterctlConfigPath,
 			FromKubeconfigPath:   input.BootstrapClusterProxy.GetKubeconfigPath(),
-			ToKubeconfigPath:     selfHostedClusterProxy.GetKubeconfigPath(),
-			Namespace:            namespace.Name,
+			ToKubeconfigPath:     state.SelfHostedClusterProxy.GetKubeconfigPath(),
+			Namespace:            state.Namespace.Name,
 		})
 
 		By("Waiting for the cluster to be reconciled after moving to self hosted")
-		selfHostedCluster = capie2eframework.DiscoveryAndWaitForCluster(
+		state.SelfHostedCluster = capie2eframework.DiscoveryAndWaitForCluster(
 			ctx,
 			capie2eframework.DiscoveryAndWaitForClusterInput{
-				Getter:    selfHostedClusterProxy.GetClient(),
-				Namespace: selfHostedNamespace.Name,
+				Getter:    state.SelfHostedClusterProxy.GetClient(),
+				Namespace: state.SelfHostedNamespace.Name,
 				Name:      cluster.Name,
 			},
 			input.E2EConfig.GetIntervals(specName, "wait-cluster")...,
@@ -321,8 +330,8 @@ func SelfHostedSpec(ctx context.Context, inputGetter func() SelfHostedSpecInput)
 		if input.PostClusterMoved != nil {
 			By("Running the post-cluster moved function")
 			input.PostClusterMoved(
-				selfHostedClusterProxy,
-				selfHostedCluster,
+				state.SelfHostedClusterProxy,
+				state.SelfHostedCluster,
 			)
 		}
 
@@ -330,61 +339,34 @@ func SelfHostedSpec(ctx context.Context, inputGetter func() SelfHostedSpecInput)
 	})
 
 	AfterEach(func() {
-		if selfHostedNamespace != nil {
-			// Dump all Cluster API related resources to artifacts before pivoting back.
-			dumpAllResources(
-				ctx,
-				selfHostedClusterProxy,
-				input.ClusterctlConfigPath,
-				input.ArtifactFolder,
-				namespace,
-				clusterResources.Cluster,
-			)
-		}
-		if selfHostedCluster != nil {
-			By("Ensure API servers are stable before doing move")
-			// Nb. This check was introduced to prevent doing move back to bootstrap in an aggressive way and thus avoid
-			// flakes. More specifically, we were observing the test failing to get objects from the API server during move,
-			// so we are now testing the API servers are stable before starting move.
-			Consistently(func() error {
-				kubeSystem := &corev1.Namespace{}
-				return input.BootstrapClusterProxy.GetClient().
-					Get(ctx, client.ObjectKey{Name: metav1.NamespaceSystem}, kubeSystem)
-			}, "5s", "100ms").Should(BeNil(), "Failed to assert bootstrap API server stability")
-			Consistently(func() error {
-				kubeSystem := &corev1.Namespace{}
-				return selfHostedClusterProxy.GetClient().
-					Get(ctx, client.ObjectKey{Name: metav1.NamespaceSystem}, kubeSystem)
-			}, "5s", "100ms").Should(BeNil(), "Failed to assert self-hosted API server stability")
+		CleanupSelfHostedSpec(ctx, specName, &state)
+	})
+}
 
-			By("Moving the cluster back to bootstrap")
-			clusterctl.Move(ctx, clusterctl.MoveInput{
-				LogFolder: filepath.Join(
-					input.ArtifactFolder,
-					"clusters",
-					clusterResources.Cluster.Name,
-				),
-				ClusterctlConfigPath: input.ClusterctlConfigPath,
-				FromKubeconfigPath:   selfHostedClusterProxy.GetKubeconfigPath(),
-				ToKubeconfigPath:     input.BootstrapClusterProxy.GetKubeconfigPath(),
-				Namespace:            selfHostedNamespace.Name,
-			})
+// CleanupSelfHostedSpec pivots any self-hosted cluster back to bootstrap, dumps resources, cleans up the spec
+// namespace, and resets state so retries (such as --flake-attempts) never observe stale pointers.
+func CleanupSelfHostedSpec(
+	ctx context.Context,
+	specName string,
+	state *SelfHostedSpecState,
+) {
+	if state == nil {
+		return
+	}
+	defer func() {
+		*state = SelfHostedSpecState{}
+	}()
 
-			By("Waiting for the cluster to be reconciled after moving back to bootstrap")
-			clusterResources.Cluster = capie2eframework.DiscoveryAndWaitForCluster(
-				ctx,
-				capie2eframework.DiscoveryAndWaitForClusterInput{
-					Getter:    input.BootstrapClusterProxy.GetClient(),
-					Namespace: namespace.Name,
-					Name:      clusterResources.Cluster.Name,
-				},
-				input.E2EConfig.GetIntervals(specName, "wait-cluster")...,
-			)
-		}
-		if selfHostedCancelWatches != nil {
-			selfHostedCancelWatches()
-		}
+	cancelWatches := state.CancelWatches
+	if cancelWatches != nil {
+		defer cancelWatches()
+	}
 
+	input := state.Input
+	namespace := state.Namespace
+	cluster := clusterFromResult(state.ClusterResources)
+
+	defer func() {
 		// Dumps all the resources in the spec namespace, then cleanups the cluster object and the spec namespace itself.
 		dumpSpecResourcesAndCleanup(
 			ctx,
@@ -393,12 +375,92 @@ func SelfHostedSpec(ctx context.Context, inputGetter func() SelfHostedSpecInput)
 			input.ClusterctlConfigPath,
 			input.ArtifactFolder,
 			namespace,
-			cancelWatches,
-			clusterResources.Cluster,
-			input.E2EConfig.GetIntervals,
+			nil,
+			cluster,
+			intervalsGetterFromConfig(input.E2EConfig),
 			input.SkipCleanup,
 		)
-	})
+	}()
+
+	selfHostedCancelWatches := state.SelfHostedCancelWatches
+	if selfHostedCancelWatches != nil {
+		defer selfHostedCancelWatches()
+	}
+
+	if state.SelfHostedNamespace != nil {
+		// Dump all Cluster API related resources to artifacts before pivoting back.
+		dumpAllResources(
+			ctx,
+			state.SelfHostedClusterProxy,
+			input.ClusterctlConfigPath,
+			input.ArtifactFolder,
+			namespace,
+			cluster,
+		)
+	}
+	if state.SelfHostedCluster != nil &&
+		cluster != nil &&
+		state.SelfHostedNamespace != nil &&
+		namespace != nil &&
+		input.BootstrapClusterProxy != nil &&
+		state.SelfHostedClusterProxy != nil &&
+		input.E2EConfig != nil {
+		specByf("Ensure API servers are stable before doing move")
+		// Nb. This check was introduced to prevent doing move back to bootstrap in an aggressive way and thus avoid
+		// flakes. More specifically, we were observing the test failing to get objects from the API server during move,
+		// so we are now testing the API servers are stable before starting move.
+		Consistently(func() error {
+			kubeSystem := &corev1.Namespace{}
+			return input.BootstrapClusterProxy.GetClient().
+				Get(ctx, client.ObjectKey{Name: metav1.NamespaceSystem}, kubeSystem)
+		}, "5s", "100ms").Should(BeNil(), "Failed to assert bootstrap API server stability")
+		Consistently(func() error {
+			kubeSystem := &corev1.Namespace{}
+			return state.SelfHostedClusterProxy.GetClient().
+				Get(ctx, client.ObjectKey{Name: metav1.NamespaceSystem}, kubeSystem)
+		}, "5s", "100ms").Should(BeNil(), "Failed to assert self-hosted API server stability")
+
+		specByf("Moving the cluster back to bootstrap")
+		clusterctl.Move(ctx, clusterctl.MoveInput{
+			LogFolder: filepath.Join(
+				input.ArtifactFolder,
+				"clusters",
+				cluster.Name,
+			),
+			ClusterctlConfigPath: input.ClusterctlConfigPath,
+			FromKubeconfigPath:   state.SelfHostedClusterProxy.GetKubeconfigPath(),
+			ToKubeconfigPath:     input.BootstrapClusterProxy.GetKubeconfigPath(),
+			Namespace:            state.SelfHostedNamespace.Name,
+		})
+
+		specByf("Waiting for the cluster to be reconciled after moving back to bootstrap")
+		cluster = capie2eframework.DiscoveryAndWaitForCluster(
+			ctx,
+			capie2eframework.DiscoveryAndWaitForClusterInput{
+				Getter:    input.BootstrapClusterProxy.GetClient(),
+				Namespace: namespace.Name,
+				Name:      cluster.Name,
+			},
+			input.E2EConfig.GetIntervals(specName, "wait-cluster")...,
+		)
+		state.ClusterResources.Cluster = cluster
+	}
+}
+
+func clusterFromResult(result *clusterctl.ApplyClusterTemplateAndWaitResult) *clusterv1.Cluster {
+	if result == nil {
+		return nil
+	}
+	return result.Cluster
+}
+
+func intervalsGetterFromConfig(
+	cfg *clusterctl.E2EConfig,
+) func(spec, key string) []interface{} {
+	if cfg == nil {
+		return nil
+	}
+	return cfg.GetIntervals
 }
 
 func hasProvider(ctx context.Context, c client.Client, providerName string) bool {
@@ -432,6 +494,12 @@ func setupSpecNamespace(
 	return namespace, cancelWatches
 }
 
+func specByf(format string, a ...any) {
+	if CurrentSpecReport().LeafNodeType != 0 {
+		capie2e.Byf(format, a...)
+	}
+}
+
 // dumpAllResources dumps all the resources in the spec namespace and the workload cluster.
 func dumpAllResources(
 	ctx context.Context,
@@ -441,17 +509,23 @@ func dumpAllResources(
 	namespace *corev1.Namespace,
 	cluster *clusterv1.Cluster,
 ) {
-	capie2e.Byf("Dumping logs from the %q workload cluster", cluster.Name)
+	if clusterProxy == nil || namespace == nil {
+		return
+	}
 
-	// Dump all the logs from the workload cluster.
-	clusterProxy.CollectWorkloadClusterLogs(
-		ctx,
-		cluster.Namespace,
-		cluster.Name,
-		filepath.Join(artifactFolder, "clusters", cluster.Name),
-	)
+	if cluster != nil {
+		specByf("Dumping logs from the %q workload cluster", cluster.Name)
 
-	capie2e.Byf("Dumping all the Cluster API resources in the %q namespace", namespace.Name)
+		// Dump all the logs from the workload cluster.
+		clusterProxy.CollectWorkloadClusterLogs(
+			ctx,
+			cluster.Namespace,
+			cluster.Name,
+			filepath.Join(artifactFolder, "clusters", cluster.Name),
+		)
+	}
+
+	specByf("Dumping all the Cluster API resources in the %q namespace", namespace.Name)
 
 	// Dump all Cluster API related resources to artifacts.
 	capie2eframework.DumpAllResources(ctx, capie2eframework.DumpAllResourcesInput{
@@ -462,30 +536,38 @@ func dumpAllResources(
 		LogPath:              filepath.Join(artifactFolder, "clusters", clusterProxy.GetName(), "resources"),
 	})
 
-	// If the cluster still exists, dump pods and nodes of the workload cluster.
-	if err := clusterProxy.GetClient().Get(
-		ctx, client.ObjectKeyFromObject(cluster), &clusterv1.Cluster{},
-	); err == nil {
-		capie2e.Byf("Dumping Pods and Nodes of Cluster %s", klog.KObj(cluster))
-		capie2eframework.DumpResourcesForCluster(ctx, capie2eframework.DumpResourcesForClusterInput{
-			Lister: clusterProxy.GetWorkloadCluster(ctx, cluster.Namespace, cluster.Name).
-				GetClient(),
-			LogPath: filepath.Join(artifactFolder, "clusters", cluster.Name, "resources"),
-			Resources: []capie2eframework.DumpNamespaceAndGVK{
-				{
-					GVK: schema.GroupVersionKind{
-						Version: corev1.SchemeGroupVersion.Version,
-						Kind:    "Pod",
+	// If the cluster still exists and has a workload kubeconfig Secret, dump pods and nodes of the workload cluster.
+	if cluster != nil {
+		if err := clusterProxy.GetClient().Get(
+			ctx, client.ObjectKeyFromObject(cluster), &clusterv1.Cluster{},
+		); err == nil {
+			kubeconfigKey := client.ObjectKey{
+				Namespace: cluster.Namespace,
+				Name:      fmt.Sprintf("%s-kubeconfig", cluster.Name),
+			}
+			if err := clusterProxy.GetClient().Get(ctx, kubeconfigKey, &corev1.Secret{}); err == nil {
+				specByf("Dumping Pods and Nodes of Cluster %s", klog.KObj(cluster))
+				capie2eframework.DumpResourcesForCluster(ctx, capie2eframework.DumpResourcesForClusterInput{
+					Lister: clusterProxy.GetWorkloadCluster(ctx, cluster.Namespace, cluster.Name).
+						GetClient(),
+					LogPath: filepath.Join(artifactFolder, "clusters", cluster.Name, "resources"),
+					Resources: []capie2eframework.DumpNamespaceAndGVK{
+						{
+							GVK: schema.GroupVersionKind{
+								Version: corev1.SchemeGroupVersion.Version,
+								Kind:    "Pod",
+							},
+						},
+						{
+							GVK: schema.GroupVersionKind{
+								Version: corev1.SchemeGroupVersion.Version,
+								Kind:    "Node",
+							},
+						},
 					},
-				},
-				{
-					GVK: schema.GroupVersionKind{
-						Version: corev1.SchemeGroupVersion.Version,
-						Kind:    "Node",
-					},
-				},
-			},
-		})
+				})
+			}
+		}
 	}
 }
 
@@ -502,29 +584,115 @@ func dumpSpecResourcesAndCleanup(
 	intervalsGetter func(spec, key string) []interface{},
 	skipCleanup bool,
 ) {
-	// Dump all the resources in the spec namespace and the workload cluster.
-	dumpAllResources(ctx, clusterProxy, clusterctlConfigPath, artifactFolder, namespace, cluster)
+	if cancelWatches != nil {
+		defer cancelWatches()
+	}
+	if clusterProxy == nil || namespace == nil {
+		return
+	}
 
 	if !skipCleanup {
-		capie2e.Byf("Deleting cluster %s", klog.KObj(cluster))
-		// While https://github.com/kubernetes-sigs/cluster-api/issues/2955 is addressed in future iterations, there is a
-		// chance that cluster variable is not set even if the cluster exists, so we are calling DeleteAllClustersAndWait
-		// instead of DeleteClusterAndWait
-		capie2eframework.DeleteAllClustersAndWait(
-			ctx,
-			capie2eframework.DeleteAllClustersAndWaitInput{
-				ClusterProxy:         clusterProxy,
-				ClusterctlConfigPath: clusterctlConfigPath,
-				Namespace:            namespace.Name,
-			},
-			intervalsGetter(specName, "wait-delete-cluster")...,
-		)
+		defer func() {
+			specByf("Deleting namespace used for hosting the %q test spec", specName)
+			capie2eframework.DeleteNamespace(ctx, capie2eframework.DeleteNamespaceInput{
+				Deleter: clusterProxy.GetClient(),
+				Name:    namespace.Name,
+			})
+		}()
+		if intervalsGetter != nil {
+			defer func() {
+				// While https://github.com/kubernetes-sigs/cluster-api/issues/2955 is addressed in future iterations, there is a
+				// chance that cluster variable is not set even if the cluster exists, so we are calling deleteAllClustersAndWait
+				// instead of DeleteClusterAndWait.
+				deleteAllClustersAndWait(
+					ctx,
+					capie2eframework.DeleteAllClustersAndWaitInput{
+						ClusterProxy:         clusterProxy,
+						ClusterctlConfigPath: clusterctlConfigPath,
+						Namespace:            namespace.Name,
+						ArtifactFolder:       artifactFolder,
+					},
+					intervalsGetter(specName, "wait-delete-cluster")...,
+				)
+			}()
+		}
+	}
 
-		capie2e.Byf("Deleting namespace used for hosting the %q test spec", specName)
-		capie2eframework.DeleteNamespace(ctx, capie2eframework.DeleteNamespaceInput{
-			Deleter: clusterProxy.GetClient(),
-			Name:    namespace.Name,
+	// Dump all the resources in the spec namespace and the workload cluster.
+	dumpAllResources(ctx, clusterProxy, clusterctlConfigPath, artifactFolder, namespace, cluster)
+}
+
+func deleteAllClustersAndWait(
+	ctx context.Context,
+	input capie2eframework.DeleteAllClustersAndWaitInput,
+	intervals ...interface{},
+) {
+	clusters := capie2eframework.GetAllClustersByNamespace(
+		ctx,
+		capie2eframework.GetAllClustersByNamespaceInput{
+			Lister:    input.ClusterProxy.GetClient(),
+			Namespace: input.Namespace,
+		},
+	)
+	for _, c := range clusters {
+		specByf("Deleting cluster %s", klog.KObj(c))
+		Expect(client.IgnoreNotFound(input.ClusterProxy.GetClient().Delete(ctx, c))).To(Succeed())
+	}
+	for _, c := range clusters {
+		specByf("Waiting for cluster %s to be deleted", klog.KObj(c))
+		Eventually(func() bool {
+			return apierrors.IsNotFound(
+				input.ClusterProxy.GetClient().Get(
+					ctx,
+					client.ObjectKeyFromObject(c),
+					&clusterv1.Cluster{},
+				),
+			)
+		}, intervals...).Should(BeTrue(), func() string {
+			return dumpArtifactsOnDeletionTimeout(
+				ctx,
+				input.ClusterProxy,
+				c,
+				input.ClusterctlConfigPath,
+				input.ArtifactFolder,
+			)
 		})
 	}
-	cancelWatches()
+}
+
+func dumpArtifactsOnDeletionTimeout(
+	ctx context.Context,
+	clusterProxy capie2eframework.ClusterProxy,
+	cluster *clusterv1.Cluster,
+	clusterctlConfigPath, artifactFolder string,
+) string {
+	if artifactFolder != "" {
+		capie2eframework.DumpAllResources(ctx, capie2eframework.DumpAllResourcesInput{
+			Lister:               clusterProxy.GetClient(),
+			KubeConfigPath:       clusterProxy.GetKubeconfigPath(),
+			ClusterctlConfigPath: clusterctlConfigPath,
+			Namespace:            cluster.Namespace,
+			LogPath: filepath.Join(
+				artifactFolder,
+				"clusters-afterDeletionTimedOut",
+				cluster.Name,
+				"resources",
+			),
+		})
+	}
+	fetched := &clusterv1.Cluster{}
+	if err := clusterProxy.GetClient().Get(
+		ctx,
+		client.ObjectKeyFromObject(cluster),
+		fetched,
+	); err == nil {
+		if c := conditions.Get(fetched, clusterv1.MachineDeletingCondition); c != nil {
+			return fmt.Sprintf(
+				"waiting for cluster deletion timed out:\ncondition: %s\nmessage: %s",
+				c.Type,
+				c.Message,
+			)
+		}
+	}
+	return "waiting for cluster deletion timed out"
 }
