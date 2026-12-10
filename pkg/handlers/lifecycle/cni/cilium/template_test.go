@@ -4,6 +4,8 @@
 package cilium
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -13,13 +15,14 @@ import (
 
 	carenv1 "github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/api/v1alpha1"
 	apivariables "github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/api/variables"
+	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/common/pkg/testutils/asserttestdata"
 )
 
 func Test_templateValues(t *testing.T) {
 	tests := []struct {
-		name                           string
-		cluster                        func(t *testing.T) *clusterv1beta2.Cluster
-		expectedRenderedValuesTemplate string
+		name             string
+		cluster          func(t *testing.T) *clusterv1beta2.Cluster
+		expectedTestdata string
 	}{
 		{
 			name: "EKS cluster with https prefix in controlPlaneEndpoint.Host",
@@ -33,7 +36,7 @@ func Test_templateValues(t *testing.T) {
 					443,
 				)
 			},
-			expectedRenderedValuesTemplate: expectedCiliumTemplateForEKS,
+			expectedTestdata: "values_eks.yaml",
 		},
 		{
 			name: "Non-EKS (Nutanix) cluster (should set ipam mode to kubernetes)",
@@ -45,14 +48,14 @@ func Test_templateValues(t *testing.T) {
 					"192.168.1.100",
 					6443)
 			},
-			expectedRenderedValuesTemplate: expectedCiliumTemplateForNutanix,
+			expectedTestdata: "values_nutanix.yaml",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := templateValues(tt.cluster(t), ciliumTemplate)
+			got, err := templateValues(tt.cluster(t), testCiliumValuesTemplate(t))
 			require.NoError(t, err)
-			assert.Equal(t, tt.expectedRenderedValuesTemplate, got)
+			asserttestdata.Assert(t, filepath.Join("testdata", tt.expectedTestdata), got)
 		})
 	}
 }
@@ -96,30 +99,30 @@ func Test_templateValues_TrimPrefixFunction(t *testing.T) {
 
 func Test_preflightTemplateValues(t *testing.T) {
 	tests := []struct {
-		name                           string
-		cluster                        func(t *testing.T) *clusterv1beta2.Cluster
-		expectedRenderedValuesTemplate string
+		name             string
+		cluster          func(t *testing.T) *clusterv1beta2.Cluster
+		expectedTestdata string
 	}{
 		{
 			name: "preflight with kube-proxy replacement enabled",
 			cluster: func(t *testing.T) *clusterv1beta2.Cluster {
 				return createTestClusterForPreflight(t, "test-cluster", "test-namespace", "192.168.1.100", 6443, true)
 			},
-			expectedRenderedValuesTemplate: expectedPreflightWithKubeProxyReplacement,
+			expectedTestdata: "preflight_values_kube_proxy_replacement_enabled.yaml",
 		},
 		{
 			name: "preflight with kube-proxy replacement disabled",
 			cluster: func(t *testing.T) *clusterv1beta2.Cluster {
 				return createTestClusterForPreflight(t, "test-cluster", "test-namespace", "192.168.1.100", 6443, false)
 			},
-			expectedRenderedValuesTemplate: expectedPreflightWithoutKubeProxyReplacement,
+			expectedTestdata: "preflight_values_kube_proxy_replacement_disabled.yaml",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := preflightTemplateValues(tt.cluster(t), preflightTemplate)
+			got, err := preflightTemplateValues(tt.cluster(t), testCiliumPreflightValuesTemplate(t))
 			require.NoError(t, err)
-			assert.Equal(t, tt.expectedRenderedValuesTemplate, got)
+			asserttestdata.Assert(t, filepath.Join("testdata", tt.expectedTestdata), got)
 		})
 	}
 }
@@ -254,98 +257,22 @@ func Test_skipCiliumPreflight(t *testing.T) {
 	}
 }
 
-const (
-	// the template value is sourced from the Cilium values template in the project's helm chart
-	ciliumTemplate = `
-{{- if eq .Provider "eks" }}
-ipam:
-  mode: eni
-{{- else }}
-ipam:
-  mode: kubernetes
-{{- end }}
+func testCiliumValuesTemplate(t *testing.T) string {
+	t.Helper()
+	// We use the actual template from the chart so we can test the template values.
+	template, err := os.ReadFile(
+		"../../../../../charts/cluster-api-runtime-extensions-nutanix/addons/cni/cilium/values-template.yaml",
+	)
+	require.NoError(t, err)
+	return string(template)
+}
 
-{{- if .EnableKubeProxyReplacement }}
-kubeProxyReplacement: true
-{{- end }}
-k8sServiceHost: "{{ trimPrefix .ControlPlaneEndpoint.Host "https://" }}"
-k8sServicePort: "{{ .ControlPlaneEndpoint.Port }}"
-{{- if eq .Provider "eks" }}
-enableIPv4Masquerade: false
-eni:
-  enabled: true
-  awsReleaseExcessIPs: true
-routingMode: native
-endpointRoutes:
-  enabled: true
-{{- end }}
-`
-	expectedCiliumTemplateForEKS = `
-ipam:
-  mode: eni
-kubeProxyReplacement: true
-k8sServiceHost: "test.eks.amazonaws.com"
-k8sServicePort: "443"
-enableIPv4Masquerade: false
-eni:
-  enabled: true
-  awsReleaseExcessIPs: true
-routingMode: native
-endpointRoutes:
-  enabled: true
-`
-
-	expectedCiliumTemplateForNutanix = `
-ipam:
-  mode: kubernetes
-kubeProxyReplacement: true
-k8sServiceHost: "192.168.1.100"
-k8sServicePort: "6443"
-`
-
-	// preflightTemplate from addons/cni/cilium/preflight-values-template.yaml
-	preflightTemplate = `
-agent: false
-operator:
-  enabled: false
-preflight:
-  enabled: true
-  envoy:
-    image:
-      useDigest: false
-  image:
-    useDigest: false
-{{- if .EnableKubeProxyReplacement }}
-k8sServiceHost: "{{ trimPrefix .ControlPlaneEndpoint.Host "https://" }}"
-k8sServicePort: "{{ .ControlPlaneEndpoint.Port }}"
-{{- end }}
-`
-
-	expectedPreflightWithKubeProxyReplacement = `
-agent: false
-operator:
-  enabled: false
-preflight:
-  enabled: true
-  envoy:
-    image:
-      useDigest: false
-  image:
-    useDigest: false
-k8sServiceHost: "192.168.1.100"
-k8sServicePort: "6443"
-`
-
-	expectedPreflightWithoutKubeProxyReplacement = `
-agent: false
-operator:
-  enabled: false
-preflight:
-  enabled: true
-  envoy:
-    image:
-      useDigest: false
-  image:
-    useDigest: false
-`
-)
+func testCiliumPreflightValuesTemplate(t *testing.T) string {
+	t.Helper()
+	// We use the actual template from the chart so we can test the template values.
+	template, err := os.ReadFile(
+		"../../../../../charts/cluster-api-runtime-extensions-nutanix/addons/cni/cilium/preflight-values-template.yaml",
+	)
+	require.NoError(t, err)
+	return string(template)
+}

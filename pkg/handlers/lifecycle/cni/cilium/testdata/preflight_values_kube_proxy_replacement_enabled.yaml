@@ -1,0 +1,12 @@
+agent: false
+operator:
+  enabled: false
+preflight:
+  enabled: true
+  envoy:
+    image:
+      useDigest: false
+  image:
+    useDigest: false
+k8sServiceHost: "192.168.1.100"
+k8sServicePort: "6443"

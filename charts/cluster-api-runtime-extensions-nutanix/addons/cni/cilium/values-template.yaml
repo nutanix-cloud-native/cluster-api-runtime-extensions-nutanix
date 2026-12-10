@@ -50,7 +50,11 @@ loadBalancer:
   dsrDispatch: geneve
 bpf:
   lbModeAnnotation: true
-  masquerade: true  # Recommended when Cilium replaces kube-proxy
+{{- if eq .Provider "eks" }}
+  masquerade: false
+{{- else }}
+  masquerade: true
+{{- end }}
 {{- else }}
 bpf:
   lbModeAnnotation: true
