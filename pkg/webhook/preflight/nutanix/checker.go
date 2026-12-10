@@ -31,6 +31,7 @@ var Checker = &nutanixChecker{
 	controlPlaneEndpointChecksFactory:          newControlPlaneEndpointChecks,
 	metroChecksFactory:                         newMetroChecks,
 	flowNetworkSecurityDSRToSNATCheckerFactory: newFlowNetworkSecurityDSRToSNATChecker,
+  filesNFSv4ChecksFactory:                    newFilesNFSv4Checks,
 }
 
 type nutanixChecker struct {
@@ -81,6 +82,9 @@ type nutanixChecker struct {
 		cd *checkDependencies,
 	) []preflight.Check
 
+	filesNFSv4ChecksFactory func(
+		cd *checkDependencies,
+	) []preflight.Check
 	flowNetworkSecurityDSRToSNATCheckerFactory func(
 		cd *checkDependencies,
 	) []preflight.Check
@@ -135,6 +139,7 @@ func (n *nutanixChecker) Init(
 		n.storageContainerChecksFactory(cd),
 		n.controlPlaneEndpointChecksFactory(cd),
 		n.metroChecksFactory(cd),
+		n.filesNFSv4ChecksFactory(cd),
 		n.flowNetworkSecurityDSRToSNATCheckerFactory(cd),
 	)
 
