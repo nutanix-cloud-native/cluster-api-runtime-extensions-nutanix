@@ -37,9 +37,9 @@ The addon implements the following Cluster API lifecycle hooks:
 - **Purpose**: Gracefully removes the Konnector Agent before cluster deletion
 - **Timing**: Executes before cluster deletion begins
 - **Actions**:
-  - Initiates graceful helm uninstall
-  - Waits for cleanup completion
-  - Ensures proper cleanup order
+  - Skips remote cluster and Prism Central calls if the Konnector Agent `HelmChartProxy` has already been deleted
+  - Initiates graceful Helm uninstall by deleting the `HelmChartProxy` and polls every 5 seconds while registered in Prism Central
+  - If `HelmChartProxy` deletion exceeds 5 minutes, performs best-effort forced deregistration in Prism Central and allows cluster deletion to proceed
 
 ## Configuration
 

@@ -6,6 +6,7 @@ package konnectoragent
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"text/template"
@@ -57,9 +58,25 @@ const (
 	// before giving up and allowing cluster deletion to proceed.
 	helmUninstallTimeout = 5 * time.Minute
 
+	// remoteCallTimeout bounds each remote workload cluster or Prism Central API call
+	// during BeforeClusterDelete so unreachable endpoints do not stall the CAPI runtime
+	// hook call (default 10s webhook timeout).
+	remoteCallTimeout = 5 * time.Second
+
+	// cleanupRetryAfterSeconds is the polling interval while waiting for HelmChartProxy
+	// deletion to complete before allowing Cluster deletion to proceed.
+	cleanupRetryAfterSeconds = 5
+
+	// k8sClusterUUIDAnnotationKey caches the workload cluster's kube-system Namespace UID
+	// on the Konnector Agent HelmChartProxy so BeforeClusterDelete can still deregister the
+	// cluster from Prism Central even if the workload cluster API server becomes unreachable.
+	k8sClusterUUIDAnnotationKey = v1alpha1.APIGroup + "/k8s-cluster-uuid"
+
 	// maxClusterNameLength is the maximum cluster name length supported by Prism Central.
 	maxClusterNameLength = 40
 )
+
+var errRegistrationNotFound = errors.New("cluster registration not found in Prism Central")
 
 type Config struct {
 	*options.GlobalOptions
@@ -258,6 +275,20 @@ func (n *DefaultKonnectorAgent) apply(
 		return
 	}
 
+	kubeSystemNS := &corev1.Namespace{}
+	if err := remoteClient.Get(
+		ctx,
+		types.NamespacedName{Name: metav1.NamespaceSystem},
+		kubeSystemNS,
+	); err != nil {
+		resp.SetStatus(runtimehooksv1.ResponseStatusFailure)
+		resp.SetMessage(fmt.Sprintf(
+			"failed to get %q namespace from the remote cluster: %v",
+			metav1.NamespaceSystem, err,
+		))
+		return
+	}
+
 	var strategy addons.Applier
 	helmChart, err := n.helmChartInfoGetter.For(ctx, log, config.KonnectorAgent)
 	if err != nil {
@@ -290,11 +321,17 @@ func (n *DefaultKonnectorAgent) apply(
 		)
 		return
 	}
-	strategy = addons.NewHelmAddonApplier(
+	helmApplier := addons.NewHelmAddonApplier(
 		n.config.helmAddonConfig,
 		n.client,
 		helmChart,
 	).WithValueTemplater(templateValuesFunc(clusterConfigVar.Nutanix, cluster, k8sAgentVar))
+	if kubeSystemNS.UID != "" {
+		helmApplier = helmApplier.WithAnnotations(map[string]string{
+			k8sClusterUUIDAnnotationKey: string(kubeSystemNS.UID),
+		})
+	}
+	strategy = helmApplier
 
 	if err := strategy.Apply(ctx, cluster, n.config.DefaultsNamespace(), log); err != nil {
 		log.Error(err, "Helm strategy Apply failed")
@@ -347,10 +384,7 @@ func templateValuesFunc(
 
 		// Prism Central has a limit on cluster name length
 		// Truncate the cluster name if it exceeds this limit
-		clusterName := cluster.Name
-		if len(clusterName) > maxClusterNameLength {
-			clusterName = clusterName[:maxClusterNameLength]
-		}
+		clusterName := truncatedClusterName(cluster.Name)
 
 		// Extract categoryMappings from worker config additionalCategories
 		categoryMappings := extractCategoryMappings(cluster)
@@ -516,6 +550,13 @@ func removeDuplicateCategories(categories []string) []string {
 	return result
 }
 
+func truncatedClusterName(name string) string {
+	if len(name) > maxClusterNameLength {
+		return name[:maxClusterNameLength]
+	}
+	return name
+}
+
 func (n *DefaultKonnectorAgent) BeforeClusterDelete(
 	ctx context.Context,
 	req *runtimehooksv1.BeforeClusterDeleteRequest,
@@ -575,7 +616,6 @@ func (n *DefaultKonnectorAgent) BeforeClusterDelete(
 		log.Error(err, "Failed to get cluster with status for cleanup decision, will retry")
 		resp.SetStatus(runtimehooksv1.ResponseStatusFailure)
 		resp.SetMessage(fmt.Sprintf("failed to get cluster with status: %v", err))
-		resp.SetRetryAfterSeconds(5)
 		return
 	}
 
@@ -604,22 +644,10 @@ func (n *DefaultKonnectorAgent) BeforeClusterDelete(
 		return
 	}
 
-	// Check cluster is registered in PC
-	clusterRegistered, err := isClusterRegisteredInPC(ctx, n.client, clusterWithStatus, log)
-	if err != nil {
-		log.Error(err, "Failed to check if cluster is registered in Prism Central, continuing with deletion anyway")
-		// setting response status to success to allow cluster deletion to proceed
-		resp.SetStatus(runtimehooksv1.ResponseStatusSuccess)
-		return
-	}
-	if !clusterRegistered {
-		log.Info("Cluster is not registered in Prism Central, skipping cleanup")
-		resp.SetStatus(runtimehooksv1.ResponseStatusSuccess)
-		return
-	}
-
-	// Check if cleanup is already in progress or completed
-	cleanupStatus, statusMsg, err := n.checkCleanupStatus(ctx, clusterWithStatus, log)
+	// Check local HelmChartProxy cleanup state before making any remote workload cluster
+	// or Prism Central API calls. Once HelmChartProxy is deleted (or has exceeded the
+	// uninstall timeout), we should not stall on potentially unreachable remote endpoints.
+	cleanupStatus, statusMsg, cachedClusterUUID, err := n.checkCleanupStatus(ctx, clusterWithStatus, log)
 	if err != nil {
 		log.Error(err, "Failed to check cleanup status")
 		resp.SetStatus(runtimehooksv1.ResponseStatusFailure)
@@ -633,27 +661,46 @@ func (n *DefaultKonnectorAgent) BeforeClusterDelete(
 		resp.SetStatus(runtimehooksv1.ResponseStatusSuccess)
 		return
 	case cleanupStatusTimedOut:
-		// Log the error prominently and block cluster deletion
 		log.Error(
-			fmt.Errorf("konnector Agent helm uninstallation timed out"),
-			"ERROR: Konnector Agent cleanup timed out - blocking cluster deletion",
+			fmt.Errorf("konnector Agent helm uninstallation timed out after %v", helmUninstallTimeout),
+			"Konnector Agent cleanup timed out; forcing Prism Central deregistration and allowing cluster deletion",
 			"details", statusMsg,
-			"action", "Manual intervention required - check HelmChartProxy status and remove finalizers if needed",
 		)
-		resp.SetStatus(runtimehooksv1.ResponseStatusFailure)
-		resp.SetMessage(fmt.Sprintf(
-			"Konnector Agent helm uninstallation timed out after %v. "+
-				"The HelmChartProxy is stuck in deletion state. "+
-				"Manual intervention required: Check HelmChartProxy status and remove finalizers if needed. "+
-				"Details: %s",
-			helmUninstallTimeout,
-			statusMsg,
-		))
+		if forceErr := forceDeleteClusterRegistrationInPC(
+			ctx,
+			n.client,
+			clusterWithStatus,
+			cachedClusterUUID,
+			log,
+		); forceErr != nil {
+			log.Error(
+				forceErr,
+				"Best-effort forced Prism Central cluster deregistration failed, allowing cluster deletion to proceed",
+			)
+		}
+		resp.SetStatus(runtimehooksv1.ResponseStatusSuccess)
 		return
+	}
+
+	// Check cluster is registered in PC. If the agent already unregistered the cluster
+	// (or PC/workload API is unreachable), allow cluster deletion to proceed without waiting.
+	clusterRegistered, err := isClusterRegisteredInPC(ctx, n.client, clusterWithStatus, cachedClusterUUID, log)
+	if err != nil {
+		log.Error(err, "Failed to check if cluster is registered in Prism Central, continuing with deletion anyway")
+		resp.SetStatus(runtimehooksv1.ResponseStatusSuccess)
+		return
+	}
+	if !clusterRegistered {
+		log.Info("Cluster is not registered in Prism Central, skipping cleanup")
+		resp.SetStatus(runtimehooksv1.ResponseStatusSuccess)
+		return
+	}
+
+	switch cleanupStatus {
 	case cleanupStatusInProgress:
 		log.Info("Konnector Agent cleanup in progress, requesting retry", "details", statusMsg)
-		resp.SetStatus(runtimehooksv1.ResponseStatusFailure)
-		resp.SetRetryAfterSeconds(5) // Retry after 5 seconds
+		resp.SetStatus(runtimehooksv1.ResponseStatusSuccess)
+		resp.SetRetryAfterSeconds(cleanupRetryAfterSeconds)
 		resp.SetMessage(fmt.Sprintf(
 			"Konnector Agent cleanup in progress. Waiting for HelmChartProxy deletion to complete. %s",
 			statusMsg,
@@ -661,7 +708,6 @@ func (n *DefaultKonnectorAgent) BeforeClusterDelete(
 		return
 	case cleanupStatusNotStarted:
 		log.Info("Starting Konnector Agent cleanup")
-		// Proceed with cleanup below
 	}
 
 	err = n.deleteHelmChartProxy(ctx, clusterWithStatus, log)
@@ -672,10 +718,11 @@ func (n *DefaultKonnectorAgent) BeforeClusterDelete(
 		return
 	}
 
-	// After initiating cleanup, request a retry to monitor completion
+	// Return ResponseStatusSuccess with RetryAfterSeconds so CAPI treats the hook as
+	// blocking (not failed) and re-polls after cleanupRetryAfterSeconds.
 	log.Info("Konnector Agent cleanup initiated, will monitor progress")
-	resp.SetStatus(runtimehooksv1.ResponseStatusFailure)
-	resp.SetRetryAfterSeconds(5) // Quick retry to start monitoring
+	resp.SetStatus(runtimehooksv1.ResponseStatusSuccess)
+	resp.SetRetryAfterSeconds(cleanupRetryAfterSeconds)
 	resp.SetMessage("Konnector Agent cleanup initiated. Waiting for HelmChartProxy deletion to start.")
 }
 
@@ -732,15 +779,16 @@ func (n *DefaultKonnectorAgent) deleteHelmChartProxy(
 }
 
 // checkCleanupStatus checks the current status of Konnector Agent cleanup.
-// Returns: status ("completed", "in-progress", "not-started", or "timed-out"), status message, and error.
+// Returns: status ("completed", "in-progress", "not-started", or "timed-out"), status message,
+// cached workload kube-system UID annotation (if present), and error.
 func (n *DefaultKonnectorAgent) checkCleanupStatus(
 	ctx context.Context,
 	cluster *clusterv1.Cluster,
 	log logr.Logger,
-) (status, statusMsg string, err error) {
+) (status, statusMsg, cachedClusterUUID string, err error) {
 	clusterUUID, ok := cluster.Annotations[v1alpha1.ClusterUUIDAnnotationKey]
 	if !ok {
-		return cleanupStatusCompleted, "No cluster UUID found, assuming no agent installed", nil
+		return cleanupStatusCompleted, "No cluster UUID found, assuming no agent installed", "", nil
 	}
 
 	// Check if HelmChartProxy exists
@@ -755,10 +803,12 @@ func (n *DefaultKonnectorAgent) checkCleanupStatus(
 	if err != nil {
 		if apierrors.IsNotFound(err) {
 			log.Info("HelmChartProxy not found, cleanup completed", "name", hcp.Name)
-			return cleanupStatusCompleted, "HelmChartProxy successfully deleted", nil
+			return cleanupStatusCompleted, "HelmChartProxy successfully deleted", "", nil
 		}
-		return "", "", fmt.Errorf("failed to get HelmChartProxy %q: %w", ctrlclient.ObjectKeyFromObject(hcp), err)
+		return "", "", "", fmt.Errorf("failed to get HelmChartProxy %q: %w", ctrlclient.ObjectKeyFromObject(hcp), err)
 	}
+
+	cachedClusterUUID = hcp.Annotations[k8sClusterUUIDAnnotationKey]
 
 	// HCP exists - check if it's being deleted
 	if hcp.DeletionTimestamp != nil {
@@ -784,7 +834,7 @@ func (n *DefaultKonnectorAgent) checkCleanupStatus(
 				"finalizers", hcp.Finalizers,
 				"status", hcp.Status,
 			)
-			return cleanupStatusTimedOut, statusMsg, nil
+			return cleanupStatusTimedOut, statusMsg, cachedClusterUUID, nil
 		}
 
 		statusMsg := fmt.Sprintf(
@@ -797,76 +847,69 @@ func (n *DefaultKonnectorAgent) checkCleanupStatus(
 			"deletionDuration", deletionDuration,
 			"remainingTime", helmUninstallTimeout-deletionDuration,
 		)
-		return cleanupStatusInProgress, statusMsg, nil
+		return cleanupStatusInProgress, statusMsg, cachedClusterUUID, nil
 	}
 
 	// HCP exists and is not being deleted
 	log.Info("HelmChartProxy exists, cleanup not started", "name", hcp.Name)
-	return cleanupStatusNotStarted, "HelmChartProxy exists and needs to be deleted", nil
+	return cleanupStatusNotStarted, "HelmChartProxy exists and needs to be deleted", cachedClusterUUID, nil
 }
 
-// isClusterRegisteredInPC checks if the cluster is registered in Prism Central by calling
-// the Konnector GetClusterRegistration API using the cluster's kube-system namespace UUID.
-func isClusterRegisteredInPC(
+func newPrismCentralKonnectorClientForCluster(
 	ctx context.Context,
 	client ctrlclient.Client,
 	cluster *clusterv1.Cluster,
-	log logr.Logger,
-) (bool, error) {
-	// Get cluster config to extract PC endpoint
+) (*lifecycleutils.PrismCentralKonnectorClient, error) {
 	varMap := variables.ClusterVariablesToVariablesMap(cluster.Spec.Topology.Variables)
 	clusterConfigVar, err := variables.Get[apivariables.ClusterConfigSpec](
 		varMap,
 		v1alpha1.ClusterConfigVariableName,
 	)
 	if err != nil {
-		return false, fmt.Errorf("failed to read clusterConfig variable: %w", err)
+		return nil, fmt.Errorf("failed to read clusterConfig variable: %w", err)
 	}
 
 	if clusterConfigVar.Nutanix == nil || clusterConfigVar.Nutanix.PrismCentralEndpoint.URL == "" {
-		return false, fmt.Errorf("prism central endpoint not configured")
+		return nil, fmt.Errorf("prism central endpoint not configured")
 	}
 
 	prismCentralEndpointSpec := clusterConfigVar.Nutanix.PrismCentralEndpoint
 	host, port, err := prismCentralEndpointSpec.ParseURL()
 	if err != nil {
-		return false, fmt.Errorf("failed to parse prism central endpoint URL: %w", err)
+		return nil, fmt.Errorf("failed to parse prism central endpoint URL: %w", err)
 	}
 
-	// Get konnector agent variable to access its credentials secret
 	k8sAgentVar, err := variables.Get[apivariables.NutanixKonnectorAgent](
 		varMap,
 		v1alpha1.ClusterConfigVariableName,
 		"addons", v1alpha1.KonnectorAgentVariableName,
 	)
 	if err != nil {
-		return false, fmt.Errorf("failed to read konnector agent variable: %w", err)
+		return nil, fmt.Errorf("failed to read konnector agent variable: %w", err)
 	}
 
 	if k8sAgentVar.Credentials == nil || k8sAgentVar.Credentials.SecretRef.Name == "" {
-		return false, fmt.Errorf("konnector agent credentials secret not configured")
+		return nil, fmt.Errorf("konnector agent credentials secret not configured")
 	}
 
-	// Get credentials from konnector agent addon Secret
 	credentialsSecret := &corev1.Secret{}
 	err = client.Get(ctx, types.NamespacedName{
 		Namespace: cluster.Namespace,
 		Name:      k8sAgentVar.Credentials.SecretRef.Name,
 	}, credentialsSecret)
 	if err != nil {
-		return false, fmt.Errorf("failed to get credentials secret: %w", err)
+		return nil, fmt.Errorf("failed to get credentials secret: %w", err)
 	}
 
 	usernameData, ok := credentialsSecret.Data["username"]
 	if !ok {
-		return false, fmt.Errorf("credentials secret does not contain 'username' key")
+		return nil, fmt.Errorf("credentials secret does not contain 'username' key")
 	}
 	passwordData, ok := credentialsSecret.Data["password"]
 	if !ok {
-		return false, fmt.Errorf("credentials secret does not contain 'password' key")
+		return nil, fmt.Errorf("credentials secret does not contain 'password' key")
 	}
 
-	// Create credentials struct
 	credentials := prismgoclient.Credentials{
 		Endpoint: fmt.Sprintf("%s:%d", host, port),
 		URL:      fmt.Sprintf("https://%s:%d", host, port),
@@ -876,40 +919,175 @@ func isClusterRegisteredInPC(
 		Port:     fmt.Sprintf("%d", port),
 	}
 
-	// Get kube-system namespace UUID from the cluster
-	clusterKey := ctrlclient.ObjectKeyFromObject(cluster)
-	remoteClient, err := remote.NewClusterClient(ctx, "", client, clusterKey)
-	if err != nil {
-		return false, fmt.Errorf("failed to create remote cluster client: %w", err)
-	}
-
-	kubeSystemNS := &corev1.Namespace{}
-	err = remoteClient.Get(ctx, types.NamespacedName{Name: "kube-system"}, kubeSystemNS)
-	if err != nil {
-		return false, fmt.Errorf("failed to get kube-system namespace from cluster(%s): %w", cluster.Name, err)
-	}
-
-	clusterUUID := string(kubeSystemNS.UID)
-
-	// Get trust bundle if insecure is false
 	var trustBundle string
 	if !prismCentralEndpointSpec.Insecure {
 		trustBundle = prismCentralEndpointSpec.AdditionalTrustBundle
 	}
 
-	// Create Prism Central Konnector client
-	prismCentralKonnectorClient, err := lifecycleutils.NewPrismCentralKonnectorClient(&credentials, trustBundle)
+	pcClient, err := lifecycleutils.NewPrismCentralKonnectorClient(&credentials, trustBundle)
 	if err != nil {
-		return false, fmt.Errorf("failed to create prism central konnector client: %w", err)
+		return nil, fmt.Errorf("failed to create prism central konnector client: %w", err)
 	}
 
-	// Call GetClusterRegistration API
-	_, err = prismCentralKonnectorClient.GetClusterRegistration(ctx, clusterUUID)
+	return pcClient, nil
+}
+
+// resolveClusterRegistrationUUID resolves the workload cluster's Prism Central registration UUID
+// (its kube-system Namespace UID) using:
+//  1. The cached annotation on the Konnector Agent HelmChartProxy, if present.
+//  2. The workload cluster's kube-system Namespace UID via a bounded remote client call.
+//  3. Prism Central's GetK8sRegistrationList API matching the truncated 40-char cluster name,
+//     for clusters created before the annotation existed whose workload API is unreachable.
+func resolveClusterRegistrationUUID(
+	ctx context.Context,
+	client ctrlclient.Client,
+	pcClient *lifecycleutils.PrismCentralKonnectorClient,
+	cluster *clusterv1.Cluster,
+	cachedClusterUUID string,
+	log logr.Logger,
+) (string, error) {
+	if cachedClusterUUID != "" {
+		return cachedClusterUUID, nil
+	}
+
+	kubeCtx, kubeCancel := context.WithTimeout(ctx, remoteCallTimeout)
+	defer kubeCancel()
+
+	var kubeErr error
+	remoteClient, err := remote.NewClusterClient(kubeCtx, "", client, ctrlclient.ObjectKeyFromObject(cluster))
+	if err != nil {
+		kubeErr = fmt.Errorf("failed to create remote cluster client: %w", err)
+	} else {
+		kubeSystemNS := &corev1.Namespace{}
+		if getErr := remoteClient.Get(
+			kubeCtx,
+			types.NamespacedName{Name: metav1.NamespaceSystem},
+			kubeSystemNS,
+		); getErr != nil {
+			kubeErr = fmt.Errorf("failed to get kube-system namespace from cluster(%s): %w", cluster.Name, getErr)
+		} else if kubeSystemNS.UID != "" {
+			return string(kubeSystemNS.UID), nil
+		} else {
+			kubeErr = fmt.Errorf("kube-system namespace on cluster(%s) has empty UID", cluster.Name)
+		}
+	}
+
+	log.Info(
+		"Workload cluster kube-system UID unavailable, falling back to Prism Central registration list",
+		"reason", kubeErr.Error(),
+	)
+
+	listCtx, listCancel := context.WithTimeout(ctx, remoteCallTimeout)
+	defer listCancel()
+
+	registrations, listErr := pcClient.ListClusterRegistrations(listCtx)
+	if listErr != nil {
+		return "", fmt.Errorf(
+			"failed to resolve cluster UUID from workload cluster (%w) and Prism Central registration list (%w)",
+			kubeErr,
+			listErr,
+		)
+	}
+
+	expectedName := truncatedClusterName(cluster.Name)
+	var matchedUUIDs []string
+	for _, reg := range registrations {
+		if reg != nil && reg.Name != nil && *reg.Name == expectedName && reg.UUID != "" {
+			matchedUUIDs = append(matchedUUIDs, reg.UUID)
+		}
+	}
+
+	switch len(matchedUUIDs) {
+	case 0:
+		return "", errRegistrationNotFound
+	case 1:
+		return matchedUUIDs[0], nil
+	default:
+		return "", fmt.Errorf(
+			"ambiguous Prism Central cluster registration lookup for name %q: matched %d registrations",
+			expectedName,
+			len(matchedUUIDs),
+		)
+	}
+}
+
+// isClusterRegisteredInPC checks if the cluster is registered in Prism Central by calling
+// the Konnector GetClusterRegistration API using the cluster's kube-system namespace UUID.
+func isClusterRegisteredInPC(
+	ctx context.Context,
+	client ctrlclient.Client,
+	cluster *clusterv1.Cluster,
+	cachedClusterUUID string,
+	log logr.Logger,
+) (bool, error) {
+	pcClient, err := newPrismCentralKonnectorClientForCluster(ctx, client, cluster)
+	if err != nil {
+		return false, err
+	}
+
+	clusterUUID, err := resolveClusterRegistrationUUID(ctx, client, pcClient, cluster, cachedClusterUUID, log)
+	if err != nil {
+		if errors.Is(err, errRegistrationNotFound) {
+			return false, nil
+		}
+		return false, err
+	}
+
+	getCtx, getCancel := context.WithTimeout(ctx, remoteCallTimeout)
+	defer getCancel()
+
+	_, err = pcClient.GetClusterRegistration(getCtx, clusterUUID)
 	if err != nil {
 		return false, fmt.Errorf("failed to get cluster(%s) registration: %w", clusterUUID, err)
 	}
 
-	// If we got here, the cluster is registered
 	log.Info("Cluster is registered in Prism Central", "clusterUUID", clusterUUID)
 	return true, nil
+}
+
+// forceDeleteClusterRegistrationInPC performs best-effort forced cleanup of the cluster's
+// kubeconfig and registration in Prism Central when HelmChartProxy uninstall times out.
+func forceDeleteClusterRegistrationInPC(
+	ctx context.Context,
+	client ctrlclient.Client,
+	cluster *clusterv1.Cluster,
+	cachedClusterUUID string,
+	log logr.Logger,
+) error {
+	pcClient, err := newPrismCentralKonnectorClientForCluster(ctx, client, cluster)
+	if err != nil {
+		return err
+	}
+
+	clusterUUID, err := resolveClusterRegistrationUUID(ctx, client, pcClient, cluster, cachedClusterUUID, log)
+	if err != nil {
+		if errors.Is(err, errRegistrationNotFound) {
+			log.Info("Cluster registration already absent in Prism Central")
+			return nil
+		}
+		return err
+	}
+
+	kcCtx, kcCancel := context.WithTimeout(ctx, remoteCallTimeout)
+	defer kcCancel()
+
+	if kcErr := pcClient.DeleteClusterRegistrationKubeconfig(kcCtx, clusterUUID, true); kcErr != nil {
+		log.Info(
+			"Best-effort deletion of cluster kubeconfig in Prism Central returned error (continuing with registration deletion)",
+			"clusterUUID",
+			clusterUUID,
+			"error",
+			kcErr.Error(),
+		)
+	}
+
+	delCtx, delCancel := context.WithTimeout(ctx, remoteCallTimeout)
+	defer delCancel()
+
+	if err := pcClient.DeleteClusterRegistration(delCtx, clusterUUID, true); err != nil {
+		return fmt.Errorf("failed to force delete cluster(%s) registration in Prism Central: %w", clusterUUID, err)
+	}
+
+	log.Info("Forced Prism Central cluster deregistration initiated", "clusterUUID", clusterUUID)
+	return nil
 }

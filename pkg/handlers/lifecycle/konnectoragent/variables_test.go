@@ -1301,7 +1301,7 @@ func TestIsClusterRegisteredInPC_MissingClusterConfig(t *testing.T) {
 		},
 	}
 
-	registered, err := isClusterRegisteredInPC(context.Background(), client, cluster, logr.Discard())
+	registered, err := isClusterRegisteredInPC(context.Background(), client, cluster, "", logr.Discard())
 
 	assert.Error(t, err)
 	assert.False(t, registered)
@@ -1335,7 +1335,7 @@ func TestIsClusterRegisteredInPC_MissingCredentialsSecret(t *testing.T) {
 		},
 	}
 
-	registered, err := isClusterRegisteredInPC(context.Background(), client, cluster, logr.Discard())
+	registered, err := isClusterRegisteredInPC(context.Background(), client, cluster, "", logr.Discard())
 
 	assert.Error(t, err)
 	assert.False(t, registered)
@@ -1380,7 +1380,7 @@ func TestIsClusterRegisteredInPC_MissingUsernameInSecret(t *testing.T) {
 		},
 	}
 
-	registered, err := isClusterRegisteredInPC(context.Background(), client, cluster, logr.Discard())
+	registered, err := isClusterRegisteredInPC(context.Background(), client, cluster, "", logr.Discard())
 
 	assert.Error(t, err)
 	assert.False(t, registered)
@@ -1425,7 +1425,7 @@ func TestIsClusterRegisteredInPC_MissingPasswordInSecret(t *testing.T) {
 		},
 	}
 
-	registered, err := isClusterRegisteredInPC(context.Background(), client, cluster, logr.Discard())
+	registered, err := isClusterRegisteredInPC(context.Background(), client, cluster, "", logr.Discard())
 
 	assert.Error(t, err)
 	assert.False(t, registered)
