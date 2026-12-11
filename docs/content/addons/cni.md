@@ -157,6 +157,14 @@ deploying cluster-api-runtime-extensions-nutanix chart:
 Flow CNI is available for Nutanix clusters only. It uses the `HelmAddon` strategy exclusively
 (`ClusterResourceSet` is not supported).
 
+Flow CNI 1.1.0 supports Rocky Linux guest images and subnets that use Nutanix IPAM.
+Preflight check `NutanixFlowCNISupport` enforces that support for a cluster with `provider: Flow`.
+`imageLookup.baseOS` and the Prism Central VM image name must identify Rocky Linux, for example
+`rocky-9.6` or `rockylinux-9`. Each Control Plane and Worker node pool is checked. Each node
+subnet, including subnets on a failure domain, must have a Nutanix IPv4 configuration. Choose a
+Rocky Linux image and a Nutanix IPAM subnet, then retry. To bypass the check, add
+`NutanixFlowCNISupport` to the Cluster annotation `preflight.cluster.caren.nutanix.com/skip`.
+
 Flow CNI and OVN-Kubernetes need more node CPU and memory than Cilium or Calico. The Nutanix
 Flow quick-start example uses 4 vCPU / 8Gi machines.
 

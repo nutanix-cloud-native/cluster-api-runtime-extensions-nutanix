@@ -54,6 +54,8 @@ const (
 	metroVMImageCheckName = "NutanixMetroVMImage"
 
 	controlPlaneMachineDetailsField = "$.spec.topology.variables[?@.name==\"clusterConfig\"].value.controlPlane.nutanix.machineDetails" //nolint:lll // Field is long.
+
+	controlPlaneDescription = "The Control Plane"
 )
 
 // metroUnsupportedOSVersions are guest OS identifiers rejected for a stretched Kubernetes
@@ -249,7 +251,7 @@ func clusterNodePools(cd *checkDependencies) []nodePool {
 			}
 		}
 		pools = append(pools, nodePool{
-			description:    "The Control Plane",
+			description:    controlPlaneDescription,
 			failureDomains: fds,
 			field:          cpFailureDomainsField,
 		})
@@ -487,7 +489,7 @@ func clusterFailureDomainNames(cd *checkDependencies) (names []string, errMessag
 	nameSet := map[string]struct{}{}
 
 	add := func(fd string) {
-		names, err := getFailureDomainNames(cd, fd)
+		names, err := getFailureDomainNames(context.TODO(), cd, fd)
 		if err != nil {
 			if errMessage == nil {
 				errMessage = new(err.Error())
@@ -1416,7 +1418,7 @@ func newMetroVMImageChecks(cd *checkDependencies) []preflight.Check {
 		cd.nutanixClusterConfigSpec.ControlPlane.Nutanix != nil {
 		md := &cd.nutanixClusterConfigSpec.ControlPlane.Nutanix.MachineDetails
 		checks = append(checks, &metroVMImageCheck{
-			description:    "The Control Plane",
+			description:    controlPlaneDescription,
 			machineDetails: md,
 			field:          controlPlaneMachineDetailsField,
 			nclient:        cd.nclient,

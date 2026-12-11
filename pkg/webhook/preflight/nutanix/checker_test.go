@@ -81,11 +81,14 @@ func TestNutanixChecker_Init(t *testing.T) {
 		flowNetworkSecurityDSRToSNATCheckerFactory: func(cd *checkDependencies) []preflight.Check {
 			return record("flowNetworkSecurityDSRToSNAT")
 		},
+		flowCNISupportChecksFactory: func(cd *checkDependencies) []preflight.Check {
+			return record("flowCNISupport")
+		},
 	}
 
 	checker.Init(context.Background(), nil, &clusterv1beta2.Cluster{}, nil)
 
-	if !assert.Len(t, calls, 11) {
+	if !assert.Len(t, calls, 12) {
 		return
 	}
 	assert.Equal(t, []string{"configuration", "credentials", "prismCentralVersion"}, calls[:3])
@@ -98,6 +101,7 @@ func TestNutanixChecker_Init(t *testing.T) {
 		"controlPlaneEndpoint",
 		"metro",
 		"flowNetworkSecurityDSRToSNAT",
+		"flowCNISupport",
 	}, calls[3:])
 }
 
@@ -212,6 +216,9 @@ func TestNutanixChecker_PrismCentralVersionGating(t *testing.T) {
 					return nil
 				},
 				flowNetworkSecurityDSRToSNATCheckerFactory: func(cd *checkDependencies) []preflight.Check {
+					return nil
+				},
+				flowCNISupportChecksFactory: func(cd *checkDependencies) []preflight.Check {
 					return nil
 				},
 			}
