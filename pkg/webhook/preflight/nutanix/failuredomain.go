@@ -49,7 +49,7 @@ func newFailureDomainChecks(cd *checkDependencies) []preflight.Check {
 		cd.nutanixClusterConfigSpec.ControlPlane.Nutanix != nil {
 		for _, fd := range cd.nutanixClusterConfigSpec.ControlPlane.Nutanix.FailureDomains {
 			if fd != "" {
-				fdNames, err := getFailureDomainNames(cd, fd)
+				fdNames, err := getFailureDomainNames(context.TODO(), cd, fd)
 				if err != nil {
 					// log the error and continue
 					cd.log.Error(err, fmt.Sprintf("set the errMessage for failureDomain %s due to error", fd))
@@ -88,7 +88,7 @@ func newFailureDomainChecks(cd *checkDependencies) []preflight.Check {
 			if md.FailureDomain == "" {
 				continue
 			}
-			fdNames, err := getFailureDomainNames(cd, md.FailureDomain)
+			fdNames, err := getFailureDomainNames(context.TODO(), cd, md.FailureDomain)
 			if err != nil {
 				// log the error and continue
 				cd.log.Error(
@@ -302,10 +302,9 @@ func isNutanixMetroSiteFailureDomain(fdName string) bool {
 	return strings.HasPrefix(fdName, metroSiteFailureDomainPrefix)
 }
 
-func getFailureDomainNames(cd *checkDependencies, fd string) ([]string, error) {
+func getFailureDomainNames(ctx context.Context, cd *checkDependencies, fd string) ([]string, error) {
 	fdNames := []string{}
 	namespace := cd.cluster.Namespace
-	ctx := context.TODO()
 
 	switch {
 	case isNutanixMetroFailureDomain(fd):

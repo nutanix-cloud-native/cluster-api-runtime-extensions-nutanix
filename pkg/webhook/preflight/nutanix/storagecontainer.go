@@ -234,7 +234,7 @@ func newStorageContainerChecks(cd *checkDependencies) []preflight.Check {
 			// Create a check for each failure domain
 			for _, fd := range controlPlaneNutanix.FailureDomains {
 				if fd != "" {
-					fdNames, err := getFailureDomainNames(cd, fd)
+					fdNames, err := getFailureDomainNames(context.TODO(), cd, fd)
 					if err != nil {
 						// log the error and continue
 						cd.log.Error(err, fmt.Sprintf("set the checkResult for failureDomain %s due to error", fd))
@@ -284,7 +284,7 @@ func newStorageContainerChecks(cd *checkDependencies) []preflight.Check {
 				fd != "" &&
 				cd.cluster != nil &&
 				cd.kclient != nil {
-				fdNames, err := getFailureDomainNames(cd, fd)
+				fdNames, err := getFailureDomainNames(context.TODO(), cd, fd)
 				if err != nil {
 					// log the error and continue
 					cd.log.Error(err, fmt.Sprintf("set the checkResult for failureDomain %s due to error", fd))

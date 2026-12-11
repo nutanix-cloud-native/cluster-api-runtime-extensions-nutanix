@@ -489,7 +489,7 @@ func clusterFailureDomainNames(cd *checkDependencies) (names []string, errMessag
 	nameSet := map[string]struct{}{}
 
 	add := func(fd string) {
-		names, err := getFailureDomainNames(cd, fd)
+		names, err := getFailureDomainNames(context.TODO(), cd, fd)
 		if err != nil {
 			if errMessage == nil {
 				errMessage = new(err.Error())
