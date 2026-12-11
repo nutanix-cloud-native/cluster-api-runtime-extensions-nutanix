@@ -133,6 +133,31 @@ func TestFlowCNISupportCheck(t *testing.T) {
 			wantAllowed: true,
 		},
 		{
+			name: "stretched metro control plane rejects flow",
+			cd: flowMetroCheckDeps(
+				[]string{"NutanixMetro/metro-1"},
+				"",
+				machineDetails("rocky-9.6", subnet),
+				ipamSubnetClient(true),
+			),
+			wantCauses: []string{
+				"not supported on a stretched Kubernetes cluster on an AHV Metro",
+				"Choose Cilium or Calico",
+			},
+		},
+		{
+			name: "stretched metro site worker rejects flow",
+			cd: flowMetroCheckDeps(
+				nil,
+				"NutanixMetroSite/site-a",
+				machineDetails("rocky-9.6", subnet),
+				ipamSubnetClient(true),
+			),
+			wantCauses: []string{
+				"not supported on a stretched Kubernetes cluster on an AHV Metro",
+			},
+		},
+		{
 			name: "rhel image lookup",
 			cd: flowCheckDeps(
 				machineDetails("rhel-9.4", subnet),
@@ -281,6 +306,25 @@ func flowCheckDeps(
 		},
 		nutanixWorkerNodeConfigSpecByMachineDeploymentName: workers,
 	}
+}
+
+func flowMetroCheckDeps(
+	controlPlaneFailureDomains []string,
+	workerFailureDomain string,
+	controlPlane carenv1.NutanixMachineDetails,
+	nclient client,
+) *checkDependencies {
+	cd := flowCheckDeps(controlPlane, nil, nclient)
+	if len(controlPlaneFailureDomains) > 0 {
+		cd.nutanixClusterConfigSpec.ControlPlane.Nutanix.FailureDomains = controlPlaneFailureDomains
+	}
+	if workerFailureDomain != "" {
+		cd.cluster.Spec.Topology.Workers.MachineDeployments = []clusterv1.MachineDeploymentTopology{{
+			Name:          "md-0",
+			FailureDomain: workerFailureDomain,
+		}}
+	}
+	return cd
 }
 
 func machineDetails(baseOS string, subnet capxv1.NutanixResourceIdentifier) carenv1.NutanixMachineDetails {

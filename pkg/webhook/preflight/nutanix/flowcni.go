@@ -24,16 +24,18 @@ const (
 	flowCNISupportCheckName = "NutanixFlowCNISupport"
 	// flowCNIVersion is the Flow CNI release these guardrails describe.
 	// Flow CNI 1.1.0 supports Rocky Linux guest images and Nutanix IPAM.
+	// It is not qualified for stretched Kubernetes clusters on an AHV Metro.
 	flowCNIVersion = "1.1.0"
 
 	rockyGuestOSToken = "rocky"
 
 	chooseRockyLinuxImage = "Choose a Rocky Linux VM image."
 	chooseNutanixIPAM     = "Choose a subnet that uses Nutanix IPAM."
+	chooseNonMetroCNI     = "Choose Cilium or Calico, or remove the Metro failure domain."
 )
 
-// flowCNISupportCheck allows Flow CNI when every node pool uses a Rocky Linux guest image
-// and every node subnet uses Nutanix IPAM.
+// flowCNISupportCheck allows Flow CNI when the cluster is not stretched on an AHV Metro,
+// every node pool uses a Rocky Linux guest image, and every node subnet uses Nutanix IPAM.
 type flowCNISupportCheck struct {
 	cd *checkDependencies
 }
@@ -45,6 +47,11 @@ func (c *flowCNISupportCheck) Name() string {
 func (c *flowCNISupportCheck) Run(ctx context.Context) preflight.CheckResult {
 	result := preflight.CheckResult{Allowed: true}
 	if c == nil || c.cd == nil {
+		return result
+	}
+
+	c.validateStretched(&result)
+	if !result.Allowed {
 		return result
 	}
 
@@ -105,8 +112,28 @@ func flowCNISupportRejection(detail string) string {
 	)
 }
 
+func flowCNIStretchedRejection() string {
+	return fmt.Sprintf(
+		"Flow CNI %s is not supported on a stretched Kubernetes cluster on an AHV Metro. "+
+			"Flow CNI has not been qualified with AHV Metro. %s",
+		flowCNIVersion,
+		chooseNonMetroCNI,
+	)
+}
+
 func isRockyGuestOS(name string) bool {
 	return strings.Contains(strings.ToLower(strings.TrimSpace(name)), rockyGuestOSToken)
+}
+
+func (c *flowCNISupportCheck) validateStretched(result *preflight.CheckResult) {
+	forEachClusterFailureDomain(c.cd, func(fd, field string) {
+		if !result.Allowed {
+			return
+		}
+		if isNutanixMetroFailureDomain(fd) || isNutanixMetroSiteFailureDomain(fd) {
+			failCheck(result, field, flowCNIStretchedRejection())
+		}
+	})
 }
 
 type flowNodePool struct {
@@ -374,20 +401,9 @@ func (c *flowCNISupportCheck) failureDomainSubnets(
 		}
 	}
 
-	names, err := getFailureDomainNames(c.cd, fd)
-	if err != nil {
-		return nil, failureDomainLookupError(field, err)
-	}
-
-	subnets := make([]nutanixSubnet, 0)
-	for _, name := range names {
-		found, err := c.subnetsForFailureDomain(ctx, name, field)
-		if err != nil {
-			return nil, err
-		}
-		subnets = append(subnets, found...)
-	}
-	return subnets, nil
+	// validateStretched rejects Metro and MetroSite before IPAM runs, so fd is a
+	// NutanixFailureDomain name rather than a Metro reference.
+	return c.subnetsForFailureDomain(ctx, fd, field)
 }
 
 func (c *flowCNISupportCheck) subnetsForFailureDomain(
@@ -430,15 +446,6 @@ func (c *flowCNISupportCheck) subnetsForFailureDomain(
 	return subnets, nil
 }
 
-func failureDomainLookupError(field string, err error) error {
-	internal := !apierrors.IsNotFound(err)
-	return &flowSubnetConfigError{
-		internal: internal,
-		field:    field,
-		message:  err.Error(),
-	}
-}
-
 func flowNodePools(cd *checkDependencies) []flowNodePool {
 	if cd == nil {
 		return nil
@@ -449,7 +456,7 @@ func flowNodePools(cd *checkDependencies) []flowNodePool {
 		cd.nutanixClusterConfigSpec.ControlPlane != nil &&
 		cd.nutanixClusterConfigSpec.ControlPlane.Nutanix != nil {
 		pools = append(pools, flowNodePool{
-			description:    "The Control Plane",
+			description:    controlPlaneDescription,
 			machineDetails: &cd.nutanixClusterConfigSpec.ControlPlane.Nutanix.MachineDetails,
 			field:          controlPlaneMachineDetailsField,
 		})

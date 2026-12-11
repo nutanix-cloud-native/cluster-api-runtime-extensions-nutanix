@@ -157,8 +157,11 @@ deploying cluster-api-runtime-extensions-nutanix chart:
 Flow CNI is available for Nutanix clusters only. It uses the `HelmAddon` strategy exclusively
 (`ClusterResourceSet` is not supported).
 
-Flow CNI 1.1.0 supports Rocky Linux guest images and subnets that use Nutanix IPAM.
+Flow CNI 1.1.0 supports Rocky Linux guest images and subnets that use Nutanix IPAM. It is not
+qualified for a stretched Kubernetes cluster on an AHV Metro.
 Preflight check `NutanixFlowCNISupport` enforces that support for a cluster with `provider: Flow`.
+A Cluster that references a `NutanixMetro` or `NutanixMetroSite` failure domain is rejected.
+Choose Cilium or Calico, or remove the Metro failure domain.
 `imageLookup.baseOS` and the Prism Central VM image name must identify Rocky Linux, for example
 `rocky-9.6` or `rockylinux-9`. Each Control Plane and Worker node pool is checked. Each node
 subnet, including subnets on a failure domain, must have a Nutanix IPv4 configuration. Choose a
