@@ -530,7 +530,7 @@ func (s VSphereClusterConfig) VariableSchema() clusterv1.VariableSchema { //noli
 // VSphereClusterConfigSpec defines the desired state of VSphereClusterConfig.
 type VSphereClusterConfigSpec struct {
 	// +kubebuilder:validation:Required
-	VSphere *VSphereSpec `json:"vsphere"`
+	VSphere VSphereSpec `json:"vsphere"`
 
 	KubeadmClusterConfigSpec `json:",inline"`
 	GenericClusterConfigSpec `json:",inline"`
@@ -543,7 +543,7 @@ type VSphereClusterConfigSpec struct {
 	Addons *VSphereAddons `json:"addons,omitempty"`
 
 	// +kubebuilder:validation:Required
-	ControlPlane *VSphereControlPlaneSpec `json:"controlPlane"`
+	ControlPlane VSphereControlPlaneSpec `json:"controlPlane"`
 
 	// Subject Alternative Names for the API Server signing cert.
 	// +kubebuilder:validation:Optional

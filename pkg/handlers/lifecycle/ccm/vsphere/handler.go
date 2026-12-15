@@ -13,7 +13,10 @@ import (
 	"github.com/go-logr/logr"
 	"github.com/spf13/pflag"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/util/retry"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/cluster-api/controllers/remote"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
@@ -166,16 +169,11 @@ func (p *Provider) Apply(
 		return err
 	}
 
-	cloudSecret := &corev1.Secret{
-		TypeMeta: metav1.TypeMeta{APIVersion: corev1.SchemeGroupVersion.String(), Kind: "Secret"},
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      cloudSecretName,
-			Namespace: defaultHelmReleaseNamespace,
-		},
-		Type: corev1.SecretTypeOpaque,
-		Data: cloudSecretData(vsphereSpec.Server, username, password),
-	}
-	if err := handlersutils.EnsureSecretOnRemoteCluster(ctx, p.client, cloudSecret, cluster); err != nil {
+	if err := p.ensureCloudSecret(
+		ctx,
+		cluster,
+		cloudSecretData(vsphereSpec.Server, username, password),
+	); err != nil {
 		return err
 	}
 
@@ -216,6 +214,68 @@ func (p *Provider) Apply(
 		return fmt.Errorf("failed to apply vSphere CPI addon: %w", err)
 	}
 	return nil
+}
+
+// ensureCloudSecret writes exactly server_0, username_0, and password_0.
+// Server-side apply does not remove keys owned by another field manager, and CPI
+// v1.36.0 rejects any extra key.
+func (p *Provider) ensureCloudSecret(
+	ctx context.Context,
+	cluster *clusterv1.Cluster,
+	data map[string][]byte,
+) error {
+	remoteClient, err := remote.NewClusterClient(ctx, "", p.client, ctrlclient.ObjectKeyFromObject(cluster))
+	if err != nil {
+		return fmt.Errorf("error creating client for remote cluster: %w", err)
+	}
+	if err := handlersutils.EnsureNamespaceWithName(ctx, remoteClient, defaultHelmReleaseNamespace); err != nil {
+		return fmt.Errorf("error creating namespace on the remote cluster: %w", err)
+	}
+	key := types.NamespacedName{Namespace: defaultHelmReleaseNamespace, Name: cloudSecretName}
+	if err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		return reconcileSecretData(ctx, remoteClient, key, data)
+	}); err != nil {
+		return fmt.Errorf("error creating Secret on the remote cluster: %w", err)
+	}
+	return nil
+}
+
+func reconcileSecretData(
+	ctx context.Context,
+	c ctrlclient.Client,
+	key types.NamespacedName,
+	data map[string][]byte,
+) error {
+	current := &corev1.Secret{}
+	err := c.Get(ctx, key, current)
+	if apierrors.IsNotFound(err) {
+		return c.Create(ctx, &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: key.Namespace},
+			Type:       corev1.SecretTypeOpaque,
+			Data:       data,
+		})
+	}
+	if err != nil {
+		return err
+	}
+	if current.Type == corev1.SecretTypeOpaque && secretDataEqual(current.Data, data) {
+		return nil
+	}
+	current.Type = corev1.SecretTypeOpaque
+	current.Data = data
+	return c.Update(ctx, current)
+}
+
+func secretDataEqual(current, want map[string][]byte) bool {
+	if len(current) != len(want) {
+		return false
+	}
+	for key, value := range want {
+		if !bytes.Equal(current[key], value) {
+			return false
+		}
+	}
+	return true
 }
 
 func cloudSecretData(server string, username, password []byte) map[string][]byte {

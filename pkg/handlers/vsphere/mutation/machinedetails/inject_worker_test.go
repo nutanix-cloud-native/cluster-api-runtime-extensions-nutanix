@@ -5,68 +5,69 @@ package machinedetails
 
 import (
 	. "github.com/onsi/ginkgo/v2"
-	"github.com/onsi/gomega"
+	. "github.com/onsi/gomega"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	runtimehooksv1 "sigs.k8s.io/cluster-api/api/runtime/hooks/v1alpha1"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/api/v1alpha1"
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/common/pkg/capi/clustertopology/handlers/mutation"
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/common/pkg/testutils/capitest"
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/internal/test/request"
-	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/test/helpers"
 )
 
 var _ = Describe("Generate vSphere worker machine detail patches", func() {
 	patchGenerator := func() mutation.GeneratePatches {
 		return mutation.NewMetaGeneratePatchesHandler(
 			"",
-			helpers.TestEnv.Client,
+			fake.NewClientBuilder().Build(),
 			NewWorkerPatch(),
 		).(mutation.GeneratePatches)
 	}
 
-	testDefs := []capitest.PatchTestDef{
-		{
-			Name: "unset workerConfig",
-		},
-		{
-			Name: "maps worker machine details",
-			Vars: []runtimehooksv1.Variable{
-				capitest.VariableWithValue(
-					v1alpha1.WorkerConfigVariableName,
-					v1alpha1.VSphereMachineDetails{
-						Template:   "worker-tpl",
-						Datacenter: "dc1",
-						Networks:   []v1alpha1.VSphereNetwork{{Name: "net"}},
-						NumCPUs:    2,
-						MemoryMiB:  4096,
-						DiskGiB:    40,
-					},
-					v1alpha1.VSphereVariableName,
-					VariableName,
-				),
-			},
-			RequestItem: request.NewWorkerVSphereMachineTemplateRequestItem(""),
-			ExpectedPatchMatchers: []capitest.JSONPatchMatcher{
-				{Operation: "add", Path: "/spec/template/spec/template", ValueMatcher: gomega.Equal("worker-tpl")},
-				{Operation: "add", Path: "/spec/template/spec/datacenter", ValueMatcher: gomega.Equal("dc1")},
-				{Operation: "add", Path: "/spec/template/spec/numCPUs", ValueMatcher: gomega.BeEquivalentTo(2)},
-				{
-					Operation: "add",
-					Path:      "/spec/template/spec/network/devices",
-					ValueMatcher: gomega.ConsistOf(
-						gomega.And(
-							gomega.HaveKeyWithValue("networkName", "net"),
-							gomega.HaveKeyWithValue("dhcp4", true),
-						),
-					),
-				},
-			},
-		},
-	}
+	workerBuiltin := capitest.VariableWithValue(
+		runtimehooksv1.BuiltinsName,
+		apiextensionsv1.JSON{Raw: []byte(`{"machineDeployment":{"class":"default-worker"}}`)},
+	)
 
-	for _, tt := range testDefs {
-		It(tt.Name, func() {
-			capitest.AssertGeneratePatches(GinkgoT(), patchGenerator, &tt)
-		})
-	}
+	It("leaves the fixture unchanged when workerConfig is unset", func() {
+		item := request.NewWorkerVSphereMachineTemplateRequestItem("")
+		patched, err := request.ApplyGeneratePatches(patchGenerator(), []runtimehooksv1.Variable{workerBuiltin}, item)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(patched).To(MatchJSON(item.Object.Raw))
+	})
+
+	It("maps worker machine details", func() {
+		item := request.NewWorkerVSphereMachineTemplateRequestItem("")
+		patched, err := request.ApplyGeneratePatches(patchGenerator(), []runtimehooksv1.Variable{
+			capitest.VariableWithValue(
+				v1alpha1.WorkerConfigVariableName,
+				v1alpha1.VSphereMachineDetails{
+					Template:   "worker-tpl",
+					Datacenter: "dc1",
+					Networks:   []v1alpha1.VSphereNetwork{{Name: "net"}},
+					NumCPUs:    2,
+					MemoryMiB:  4096,
+					DiskGiB:    40,
+				},
+				v1alpha1.VSphereVariableName,
+				VariableName,
+			),
+			workerBuiltin,
+		}, item)
+		Expect(err).NotTo(HaveOccurred())
+
+		spec := machineSpec(patched)
+		Expect(spec.Template).To(Equal("worker-tpl"))
+		Expect(spec.Datacenter).To(Equal("dc1"))
+		Expect(spec.NumCPUs).To(Equal(int32(2)))
+		Expect(spec.MemoryMiB).To(Equal(int64(4096)))
+		Expect(spec.DiskGiB).To(Equal(int32(40)))
+		Expect(spec.Network.Devices).To(HaveLen(1))
+		Expect(spec.Network.Devices[0].NetworkName).To(Equal("net"))
+		Expect(spec.Network.Devices[0].DHCP4).NotTo(BeNil())
+		Expect(*spec.Network.Devices[0].DHCP4).To(BeTrue())
+		Expect(spec.Server).To(BeEmpty())
+		Expect(spec.Thumbprint).To(BeEmpty())
+	})
 })

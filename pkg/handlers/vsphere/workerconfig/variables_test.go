@@ -4,6 +4,7 @@
 package workerconfig
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/api/v1alpha1"
@@ -95,7 +96,7 @@ func TestVariableValidation(t *testing.T) {
 
 func validWorkerConfig() *v1alpha1.VSphereWorkerNodeConfigSpec {
 	return &v1alpha1.VSphereWorkerNodeConfigSpec{
-		VSphere: &v1alpha1.VSphereWorkerNodeSpec{
+		VSphere: v1alpha1.VSphereWorkerNodeSpec{
 			MachineDetails: v1alpha1.VSphereMachineDetails{
 				Template:   "tpl",
 				Datacenter: "dc1",
@@ -108,10 +109,17 @@ func validWorkerConfig() *v1alpha1.VSphereWorkerNodeConfigSpec {
 	}
 }
 
-func withoutVSphere(in *v1alpha1.VSphereWorkerNodeConfigSpec) *v1alpha1.VSphereWorkerNodeConfigSpec {
-	out := in.DeepCopy()
-	out.VSphere = nil
-	return out
+func withoutVSphere(in *v1alpha1.VSphereWorkerNodeConfigSpec) map[string]any {
+	raw, err := json.Marshal(in)
+	if err != nil {
+		panic(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		panic(err)
+	}
+	delete(doc, "vsphere")
+	return doc
 }
 
 func withDetails(

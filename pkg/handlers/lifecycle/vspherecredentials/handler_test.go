@@ -53,7 +53,7 @@ var _ = Describe("BeforeClusterCreate credentials claim", func() {
 	It("claims the Secret and accepts the same Cluster again", func() {
 		class := createClass(ctx, c, true)
 		cluster, secret := createClusterAndSecret(ctx, c, class.Name, "creds")
-		handler := New(c)
+		handler := New(c, c)
 
 		Expect(run(ctx, handler, cluster)).To(Succeed())
 		Expect(claimOf(ctx, c, secret)).To(Equal(cluster.Name + "/" + string(cluster.UID)))
@@ -65,28 +65,28 @@ var _ = Describe("BeforeClusterCreate credentials claim", func() {
 	It("rejects a second Cluster and names the claimant", func() {
 		class := createClass(ctx, c, true)
 		owner, secret := createClusterAndSecret(ctx, c, class.Name, "shared")
-		Expect(run(ctx, New(c), owner)).To(Succeed())
+		Expect(run(ctx, New(c, c), owner)).To(Succeed())
 
 		other := createCluster(ctx, c, class.Name, secret.Name)
-		err := run(ctx, New(c), other)
+		err := run(ctx, New(c, c), other)
 		Expect(err).To(MatchError(ContainSubstring("Secret " + secret.Name + " is claimed by Cluster " + owner.Name)))
 	})
 
 	It("replaces a claim whose Cluster no longer exists", func() {
 		class := createClass(ctx, c, true)
 		gone, secret := createClusterAndSecret(ctx, c, class.Name, "stale")
-		Expect(run(ctx, New(c), gone)).To(Succeed())
+		Expect(run(ctx, New(c, c), gone)).To(Succeed())
 		Expect(c.Delete(ctx, gone)).To(Succeed())
 
 		next := createCluster(ctx, c, class.Name, secret.Name)
-		Expect(run(ctx, New(c), next)).To(Succeed())
+		Expect(run(ctx, New(c, c), next)).To(Succeed())
 		Expect(claimOf(ctx, c, secret)).To(Equal(next.Name + "/" + string(next.UID)))
 	})
 
 	It("replaces a claim whose Cluster was recreated with a new UID", func() {
 		class := createClass(ctx, c, true)
 		first, secret := createClusterAndSecret(ctx, c, class.Name, "recreated")
-		Expect(run(ctx, New(c), first)).To(Succeed())
+		Expect(run(ctx, New(c, c), first)).To(Succeed())
 		oldUID := first.UID
 		Expect(c.Delete(ctx, first)).To(Succeed())
 
@@ -96,7 +96,7 @@ var _ = Describe("BeforeClusterCreate credentials claim", func() {
 		Expect(c.Create(ctx, recreated)).To(Succeed())
 		Expect(recreated.UID).NotTo(Equal(oldUID))
 
-		Expect(run(ctx, New(c), recreated)).To(Succeed())
+		Expect(run(ctx, New(c, c), recreated)).To(Succeed())
 		Expect(claimOf(ctx, c, secret)).To(Equal(recreated.Name + "/" + string(recreated.UID)))
 	})
 
@@ -112,7 +112,7 @@ var _ = Describe("BeforeClusterCreate credentials claim", func() {
 		}}
 		Expect(c.Update(ctx, secret)).To(Succeed())
 
-		err := run(ctx, New(c), cluster)
+		err := run(ctx, New(c, c), cluster)
 		Expect(
 			err,
 		).To(MatchError(ContainSubstring("Secret " + secret.Name + " is already used by VSphereCluster other-vsphere")))
@@ -130,30 +130,34 @@ var _ = Describe("BeforeClusterCreate credentials claim", func() {
 		}}
 		Expect(c.Update(ctx, secret)).To(Succeed())
 
-		Expect(run(ctx, New(c), cluster)).To(Succeed())
+		Expect(run(ctx, New(c, c), cluster)).To(Succeed())
 		Expect(claimOf(ctx, c, secret)).To(ContainSubstring(cluster.Name + "/"))
 	})
 
 	It("fails when the Secret is missing", func() {
 		class := createClass(ctx, c, true)
 		cluster := createCluster(ctx, c, class.Name, "missing-secret")
-		err := run(ctx, New(c), cluster)
+		err := run(ctx, New(c, c), cluster)
 		Expect(err).To(MatchError(ContainSubstring("Secret missing-secret not found")))
 	})
 
-	It("retries a conflict and re-evaluates the claim", func() {
+	It("retries a conflict and rejects a competing live claim", func() {
 		class := createClass(ctx, c, true)
 		cluster, secret := createClusterAndSecret(ctx, c, class.Name, "conflict")
-		wrapper := &conflictClient{Client: c, conflicts: 1}
-		Expect(run(ctx, New(wrapper), cluster)).To(Succeed())
-		Expect(claimOf(ctx, c, secret)).To(Equal(cluster.Name + "/" + string(cluster.UID)))
+		rival := createCluster(ctx, c, class.Name, secret.Name)
+		wrapper := &conflictClient{Client: c, conflicts: 1, rival: rival}
+		err := run(ctx, New(wrapper, c), cluster)
+		Expect(err).To(MatchError(ContainSubstring(
+			"Secret " + secret.Name + " is claimed by Cluster " + rival.Name,
+		)))
+		Expect(claimOf(ctx, c, secret)).To(Equal(rival.Name + "/" + string(rival.UID)))
 		Expect(wrapper.conflicts).To(Equal(0))
 	})
 
 	It("does nothing when the class does not reference the extension", func() {
 		class := createClass(ctx, c, false)
 		cluster, secret := createClusterAndSecret(ctx, c, class.Name, "noop")
-		Expect(run(ctx, New(c), cluster)).To(Succeed())
+		Expect(run(ctx, New(c, c), cluster)).To(Succeed())
 		Expect(claimOf(ctx, c, secret)).To(BeEmpty())
 	})
 })
@@ -309,11 +313,23 @@ func ensureVSphereClusterCRD(ctx context.Context, c ctrlclient.Client) {
 type conflictClient struct {
 	ctrlclient.Client
 	conflicts int
+	rival     *clusterv1.Cluster
 }
 
 func (c *conflictClient) Update(ctx context.Context, obj ctrlclient.Object, opts ...ctrlclient.UpdateOption) error {
 	if c.conflicts > 0 {
 		c.conflicts--
+		current := &corev1.Secret{}
+		if err := c.Client.Get(ctx, ctrlclient.ObjectKeyFromObject(obj), current); err != nil {
+			return err
+		}
+		if current.Annotations == nil {
+			current.Annotations = map[string]string{}
+		}
+		current.Annotations[ClaimedByAnnotation] = c.rival.Name + "/" + string(c.rival.UID)
+		if err := c.Client.Update(ctx, current); err != nil {
+			return err
+		}
 		return apierrors.NewConflict(schema.GroupResource{Resource: "secrets"}, obj.GetName(), errors.New("injected"))
 	}
 	return c.Client.Update(ctx, obj, opts...)

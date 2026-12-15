@@ -4,6 +4,7 @@
 package clusterconfig
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -112,7 +113,7 @@ func validMachineDetails() v1alpha1.VSphereMachineDetails {
 
 func validClusterConfig() *v1alpha1.VSphereClusterConfigSpec {
 	return &v1alpha1.VSphereClusterConfigSpec{
-		VSphere: &v1alpha1.VSphereSpec{
+		VSphere: v1alpha1.VSphereSpec{
 			Server: "vcenter.example.com",
 			ControlPlaneEndpoint: v1alpha1.ControlPlaneEndpointSpec{
 				Host: "192.0.2.10",
@@ -122,8 +123,8 @@ func validClusterConfig() *v1alpha1.VSphereClusterConfigSpec {
 				SecretRef: v1alpha1.LocalObjectReference{Name: "creds"},
 			},
 		},
-		ControlPlane: &v1alpha1.VSphereControlPlaneSpec{
-			VSphere: &v1alpha1.VSphereControlPlaneNodeSpec{
+		ControlPlane: v1alpha1.VSphereControlPlaneSpec{
+			VSphere: v1alpha1.VSphereControlPlaneNodeSpec{
 				MachineDetails: validMachineDetails(),
 			},
 		},
@@ -160,34 +161,45 @@ func withNumCPUs(in *v1alpha1.VSphereClusterConfigSpec, cpus int32) *v1alpha1.VS
 	return out
 }
 
-func withoutVSphere(in *v1alpha1.VSphereClusterConfigSpec) *v1alpha1.VSphereClusterConfigSpec {
-	out := in.DeepCopy()
-	out.VSphere = nil
-	return out
+func withoutVSphere(in *v1alpha1.VSphereClusterConfigSpec) map[string]any {
+	return omit(in, "vsphere")
 }
 
-func withoutEndpoint(in *v1alpha1.VSphereClusterConfigSpec) *v1alpha1.VSphereClusterConfigSpec {
-	out := in.DeepCopy()
-	out.VSphere.ControlPlaneEndpoint = v1alpha1.ControlPlaneEndpointSpec{}
-	return out
+func withoutEndpoint(in *v1alpha1.VSphereClusterConfigSpec) map[string]any {
+	return omit(in, "vsphere", "controlPlaneEndpoint")
 }
 
-func withoutCredentials(in *v1alpha1.VSphereClusterConfigSpec) *v1alpha1.VSphereClusterConfigSpec {
-	out := in.DeepCopy()
-	out.VSphere.Credentials = v1alpha1.VSphereCredentials{}
-	return out
+func withoutCredentials(in *v1alpha1.VSphereClusterConfigSpec) map[string]any {
+	return omit(in, "vsphere", "credentials")
 }
 
-func withoutControlPlane(in *v1alpha1.VSphereClusterConfigSpec) *v1alpha1.VSphereClusterConfigSpec {
-	out := in.DeepCopy()
-	out.ControlPlane = nil
-	return out
+func withoutControlPlane(in *v1alpha1.VSphereClusterConfigSpec) map[string]any {
+	return omit(in, "controlPlane")
 }
 
-func withoutControlPlaneVSphere(in *v1alpha1.VSphereClusterConfigSpec) *v1alpha1.VSphereClusterConfigSpec {
-	out := in.DeepCopy()
-	out.ControlPlane.VSphere = nil
-	return out
+func withoutControlPlaneVSphere(in *v1alpha1.VSphereClusterConfigSpec) map[string]any {
+	return omit(in, "controlPlane", "vsphere")
+}
+
+func omit(in any, keys ...string) map[string]any {
+	raw, err := json.Marshal(in)
+	if err != nil {
+		panic(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		panic(err)
+	}
+	node := doc
+	for _, key := range keys[:len(keys)-1] {
+		next, ok := node[key].(map[string]any)
+		if !ok {
+			panic("missing " + key)
+		}
+		node = next
+	}
+	delete(node, keys[len(keys)-1])
+	return doc
 }
 
 func withCNI(in *v1alpha1.VSphereClusterConfigSpec, provider string) *v1alpha1.VSphereClusterConfigSpec {

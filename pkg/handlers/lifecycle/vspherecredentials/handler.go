@@ -40,12 +40,16 @@ var (
 	_ lifecycle.BeforeClusterCreate = &Handler{}
 )
 
-func New(c client.Client) *Handler {
-	return &Handler{client: c}
+func New(c client.Client, reader client.Reader) *Handler {
+	return &Handler{client: c, reader: reader}
 }
 
 type Handler struct {
 	client client.Client
+	// reader is the uncached API reader. Secret, ClusterClass, and claimant
+	// lookups must not use the informer cache: it can show the updated Secret
+	// before it shows the Cluster that just claimed it.
+	reader client.Reader
 }
 
 func (h *Handler) Name() string {
@@ -64,7 +68,7 @@ func (h *Handler) BeforeClusterCreate(
 }
 
 func (h *Handler) claim(ctx context.Context, cluster *clusterv1.Cluster) error {
-	uses, err := vspherehandlers.UsesCARENVSphereVariables(ctx, h.client, cluster)
+	uses, err := vspherehandlers.UsesCARENVSphereVariables(ctx, h.reader, cluster)
 	if err != nil {
 		return fmt.Errorf("failed to read ClusterClass for vSphere opt-in: %w", err)
 	}
@@ -94,7 +98,7 @@ func (h *Handler) claim(ctx context.Context, cluster *clusterv1.Cluster) error {
 func (h *Handler) claimOnce(ctx context.Context, cluster *clusterv1.Cluster, secretName string) error {
 	secret := &corev1.Secret{}
 	secretKey := client.ObjectKey{Namespace: cluster.Namespace, Name: secretName}
-	if err := h.client.Get(ctx, secretKey, secret); err != nil {
+	if err := h.reader.Get(ctx, secretKey, secret); err != nil {
 		if apierrors.IsNotFound(err) {
 			return fmt.Errorf("Secret %s not found", secretName)
 		}
@@ -132,7 +136,7 @@ func (h *Handler) rejectForeignOwner(
 		obj := &unstructured.Unstructured{}
 		obj.SetAPIVersion(owner.APIVersion)
 		obj.SetKind(owner.Kind)
-		getErr := h.client.Get(ctx, types.NamespacedName{Namespace: secret.Namespace, Name: owner.Name}, obj)
+		getErr := h.reader.Get(ctx, types.NamespacedName{Namespace: secret.Namespace, Name: owner.Name}, obj)
 		labelled := getErr == nil && obj.GetLabels()[clusterNameLabel] == cluster.Name
 		if !labelled {
 			return fmt.Errorf("Secret %s is already used by VSphereCluster %s", secret.Name, owner.Name)
@@ -152,7 +156,7 @@ func (h *Handler) rejectLiveClaim(ctx context.Context, cluster *clusterv1.Cluste
 	}
 
 	other := &clusterv1.Cluster{}
-	err := h.client.Get(ctx, types.NamespacedName{Namespace: cluster.Namespace, Name: name}, other)
+	err := h.reader.Get(ctx, types.NamespacedName{Namespace: cluster.Namespace, Name: name}, other)
 	if err == nil && string(other.UID) == uid {
 		return fmt.Errorf("Secret %s is claimed by Cluster %s", secret.Name, name)
 	}

@@ -162,7 +162,9 @@ func (h *Handlers) AllHandlers(mgr manager.Manager) []handlers.Named {
 		// Because this webhook relies on CNI and CCM to already be installed on the remote cluster,
 		// we are placing this handler after the CNI and CCM handlers.
 		serviceloadbalancer.New(mgr.GetClient(), serviceLoadBalancerHandlers),
-		vspherecredentials.New(mgr.GetClient()),
+		// Reads go through the API reader. The cached client can observe a Secret
+		// claim before it observes the claimant Cluster and treat that claim as stale.
+		vspherecredentials.New(mgr.GetClient(), mgr.GetAPIReader()),
 	}
 
 	var orderedHandlers []handlers.Named

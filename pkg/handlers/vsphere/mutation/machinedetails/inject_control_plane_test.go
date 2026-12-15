@@ -4,94 +4,114 @@
 package machinedetails
 
 import (
-	. "github.com/onsi/ginkgo/v2"
-	"github.com/onsi/gomega"
-	runtimehooksv1 "sigs.k8s.io/cluster-api/api/runtime/hooks/v1alpha1"
+	"encoding/json"
 
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	runtimehooksv1 "sigs.k8s.io/cluster-api/api/runtime/hooks/v1alpha1"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	capvv1 "github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/api/external/sigs.k8s.io/cluster-api-provider-vsphere/api/govmomi/v1beta2"
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/api/v1alpha1"
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/common/pkg/capi/clustertopology/handlers/mutation"
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/common/pkg/testutils/capitest"
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/internal/test/request"
-	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/test/helpers"
 )
 
 var _ = Describe("Generate vSphere control-plane machine detail patches", func() {
 	patchGenerator := func() mutation.GeneratePatches {
 		return mutation.NewMetaGeneratePatchesHandler(
 			"",
-			helpers.TestEnv.Client,
+			fake.NewClientBuilder().Build(),
 			NewControlPlanePatch(),
 		).(mutation.GeneratePatches)
 	}
 
-	details := v1alpha1.VSphereMachineDetails{
-		Template:          "tpl",
-		Datacenter:        "dc1",
-		Networks:          []v1alpha1.VSphereNetwork{{Name: "net-a"}, {Name: "net-b"}},
-		NumCPUs:           4,
-		MemoryMiB:         8192,
-		DiskGiB:           80,
-		Folder:            "folder-1",
-		ResourcePool:      "pool-1",
-		Datastore:         "ds-1",
-		StoragePolicyName: "policy-1",
-	}
+	It("leaves the fixture unchanged when the variable is unset", func() {
+		item := request.NewCPVSphereMachineTemplateRequestItem("")
+		patched, err := request.ApplyGeneratePatches(patchGenerator(), nil, item)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(patched).To(MatchJSON(item.Object.Raw))
+	})
 
-	testDefs := []capitest.PatchTestDef{
-		{
-			Name: "unset variable",
-		},
-		{
-			Name: "maps machine details and leaves server unset",
-			Vars: []runtimehooksv1.Variable{
-				capitest.VariableWithValue(
-					v1alpha1.ClusterConfigVariableName,
-					details,
-					v1alpha1.ControlPlaneConfigVariableName,
-					v1alpha1.VSphereVariableName,
-					VariableName,
-				),
-			},
-			RequestItem: request.NewCPVSphereMachineTemplateRequestItem(""),
-			ExpectedPatchMatchers: []capitest.JSONPatchMatcher{
-				{Operation: "add", Path: "/spec/template/spec/template", ValueMatcher: gomega.Equal("tpl")},
-				{Operation: "add", Path: "/spec/template/spec/datacenter", ValueMatcher: gomega.Equal("dc1")},
-				{Operation: "add", Path: "/spec/template/spec/numCPUs", ValueMatcher: gomega.BeEquivalentTo(4)},
-				{Operation: "add", Path: "/spec/template/spec/memoryMiB", ValueMatcher: gomega.BeEquivalentTo(8192)},
-				{Operation: "add", Path: "/spec/template/spec/diskGiB", ValueMatcher: gomega.BeEquivalentTo(80)},
-				{Operation: "add", Path: "/spec/template/spec/folder", ValueMatcher: gomega.Equal("folder-1")},
-				{Operation: "add", Path: "/spec/template/spec/resourcePool", ValueMatcher: gomega.Equal("pool-1")},
-				{Operation: "add", Path: "/spec/template/spec/datastore", ValueMatcher: gomega.Equal("ds-1")},
-				{
-					Operation:    "add",
-					Path:         "/spec/template/spec/storagePolicyName",
-					ValueMatcher: gomega.Equal("policy-1"),
+	It("maps machine details and leaves server unset", func() {
+		item := request.NewCPVSphereMachineTemplateRequestItem("")
+		patched, err := request.ApplyGeneratePatches(patchGenerator(), []runtimehooksv1.Variable{
+			capitest.VariableWithValue(
+				v1alpha1.ClusterConfigVariableName,
+				v1alpha1.VSphereMachineDetails{
+					Template:          "tpl",
+					Datacenter:        "dc1",
+					Networks:          []v1alpha1.VSphereNetwork{{Name: "net-a"}, {Name: "net-b"}},
+					NumCPUs:           4,
+					MemoryMiB:         8192,
+					DiskGiB:           80,
+					Folder:            "folder-1",
+					ResourcePool:      "pool-1",
+					Datastore:         "ds-1",
+					StoragePolicyName: "policy-1",
 				},
-				{
-					Operation: "add",
-					Path:      "/spec/template/spec/network/devices",
-					ValueMatcher: gomega.HaveExactElements(
-						gomega.And(
-							gomega.HaveKeyWithValue("networkName", "net-a"),
-							gomega.HaveKeyWithValue("dhcp4", true),
-						),
-						gomega.And(
-							gomega.HaveKeyWithValue("networkName", "net-b"),
-							gomega.HaveKeyWithValue("dhcp4", true),
-						),
-					),
-				},
-			},
-			UnexpectedPatchMatchers: []capitest.JSONPatchMatcher{
-				{Operation: "add", Path: "/spec/template/spec/server", ValueMatcher: gomega.Not(gomega.BeNil())},
-				{Operation: "add", Path: "/spec/template/spec/thumbprint", ValueMatcher: gomega.Not(gomega.BeNil())},
-			},
-		},
-	}
+				v1alpha1.ControlPlaneConfigVariableName,
+				v1alpha1.VSphereVariableName,
+				VariableName,
+			),
+		}, item)
+		Expect(err).NotTo(HaveOccurred())
 
-	for _, tt := range testDefs {
-		It(tt.Name, func() {
-			capitest.AssertGeneratePatches(GinkgoT(), patchGenerator, &tt)
-		})
-	}
+		spec := machineSpec(patched)
+		Expect(spec.Template).To(Equal("tpl"))
+		Expect(spec.Datacenter).To(Equal("dc1"))
+		Expect(spec.NumCPUs).To(Equal(int32(4)))
+		Expect(spec.MemoryMiB).To(Equal(int64(8192)))
+		Expect(spec.DiskGiB).To(Equal(int32(80)))
+		Expect(spec.Folder).To(Equal("folder-1"))
+		Expect(spec.ResourcePool).To(Equal("pool-1"))
+		Expect(spec.Datastore).To(Equal("ds-1"))
+		Expect(spec.StoragePolicyName).To(Equal("policy-1"))
+		Expect(spec.Server).To(BeEmpty())
+		Expect(spec.Thumbprint).To(BeEmpty())
+		Expect(spec.Network.Devices).To(HaveLen(2))
+		Expect(spec.Network.Devices[0].NetworkName).To(Equal("net-a"))
+		Expect(spec.Network.Devices[1].NetworkName).To(Equal("net-b"))
+		Expect(spec.Network.Devices[0].DHCP4).NotTo(BeNil())
+		Expect(*spec.Network.Devices[0].DHCP4).To(BeTrue())
+		Expect(*spec.Network.Devices[1].DHCP4).To(BeTrue())
+	})
+
+	It("leaves unset placement fields absent", func() {
+		item := request.NewCPVSphereMachineTemplateRequestItem("")
+		patched, err := request.ApplyGeneratePatches(patchGenerator(), []runtimehooksv1.Variable{
+			capitest.VariableWithValue(
+				v1alpha1.ClusterConfigVariableName,
+				v1alpha1.VSphereMachineDetails{
+					Template:   "tpl",
+					Datacenter: "dc1",
+					Networks:   []v1alpha1.VSphereNetwork{{Name: "net"}},
+					NumCPUs:    2,
+					MemoryMiB:  4096,
+					DiskGiB:    40,
+				},
+				v1alpha1.ControlPlaneConfigVariableName,
+				v1alpha1.VSphereVariableName,
+				VariableName,
+			),
+		}, item)
+		Expect(err).NotTo(HaveOccurred())
+
+		spec := machineSpec(patched)
+		Expect(spec.MemoryMiB).To(Equal(int64(4096)))
+		Expect(spec.DiskGiB).To(Equal(int32(40)))
+		Expect(spec.Folder).To(BeEmpty())
+		Expect(spec.ResourcePool).To(BeEmpty())
+		Expect(spec.Datastore).To(BeEmpty())
+		Expect(spec.StoragePolicyName).To(BeEmpty())
+		Expect(spec.Server).To(BeEmpty())
+		Expect(spec.Thumbprint).To(BeEmpty())
+	})
 })
+
+func machineSpec(raw []byte) capvv1.VSphereMachineSpec {
+	got := &capvv1.VSphereMachineTemplate{}
+	Expect(json.Unmarshal(raw, got)).To(Succeed())
+	return got.Spec.Template.Spec
+}

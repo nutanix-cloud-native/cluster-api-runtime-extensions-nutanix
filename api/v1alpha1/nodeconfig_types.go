@@ -233,7 +233,7 @@ func (s VSphereWorkerNodeConfig) VariableSchema() clusterv1.VariableSchema { //n
 // VSphereWorkerNodeConfigSpec defines the desired state of a vSphere worker.
 type VSphereWorkerNodeConfigSpec struct {
 	// +kubebuilder:validation:Required
-	VSphere *VSphereWorkerNodeSpec `json:"vsphere"`
+	VSphere VSphereWorkerNodeSpec `json:"vsphere"`
 
 	KubeadmNodeSpec `json:",inline"`
 	GenericNodeSpec `json:",inline"`

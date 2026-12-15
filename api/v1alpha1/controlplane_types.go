@@ -33,7 +33,7 @@ type DockerControlPlaneSpec struct {
 // VSphereControlPlaneSpec defines the desired state of the control plane for a vSphere cluster.
 type VSphereControlPlaneSpec struct {
 	// +kubebuilder:validation:Required
-	VSphere *VSphereControlPlaneNodeSpec `json:"vsphere"`
+	VSphere VSphereControlPlaneNodeSpec `json:"vsphere"`
 
 	GenericControlPlaneSpec `json:",inline"`
 
