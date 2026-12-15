@@ -13,7 +13,6 @@ import (
 	"github.com/go-logr/logr"
 	"github.com/spf13/pflag"
 	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/util/retry"
@@ -216,9 +215,9 @@ func (p *Provider) Apply(
 	return nil
 }
 
-// ensureCloudSecret writes exactly server_0, username_0, and password_0.
-// Server-side apply does not remove keys owned by another field manager, and CPI
-// v1.36.0 rejects any extra key.
+// ensureCloudSecret server-side applies exactly server_0, username_0, and password_0,
+// then drops any other key. Apply does not remove a key owned by another field manager,
+// and CPI v1.36.0 rejects unknown keys. The follow-up Update uses the Secret's resourceVersion.
 func (p *Provider) ensureCloudSecret(
 	ctx context.Context,
 	cluster *clusterv1.Cluster,
@@ -246,16 +245,21 @@ func reconcileSecretData(
 	key types.NamespacedName,
 	data map[string][]byte,
 ) error {
-	current := &corev1.Secret{}
-	err := c.Get(ctx, key, current)
-	if apierrors.IsNotFound(err) {
-		return c.Create(ctx, &corev1.Secret{
-			ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: key.Namespace},
-			Type:       corev1.SecretTypeOpaque,
-			Data:       data,
-		})
+	desired := &corev1.Secret{
+		TypeMeta: metav1.TypeMeta{APIVersion: corev1.SchemeGroupVersion.String(), Kind: "Secret"},
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      key.Name,
+			Namespace: key.Namespace,
+		},
+		Type: corev1.SecretTypeOpaque,
+		Data: data,
 	}
-	if err != nil {
+	if err := k8sclient.ServerSideApply(ctx, c, desired, k8sclient.ForceOwnership); err != nil {
+		return err
+	}
+
+	current := &corev1.Secret{}
+	if err := c.Get(ctx, key, current); err != nil {
 		return err
 	}
 	if current.Type == corev1.SecretTypeOpaque && secretDataEqual(current.Data, data) {

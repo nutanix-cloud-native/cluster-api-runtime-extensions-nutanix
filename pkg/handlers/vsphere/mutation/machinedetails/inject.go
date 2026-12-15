@@ -5,6 +5,7 @@ package machinedetails
 
 import (
 	"context"
+	"fmt"
 
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -73,10 +74,43 @@ func (h *vsphereMachineDetailsPatchHandler) Mutate(
 		h.patchSelector,
 		log,
 		func(obj *capvv1.VSphereMachineTemplate) error {
+			if h.metaVariableName == v1alpha1.WorkerConfigVariableName {
+				if err := rejectOtherDatacenter(vars, details.Datacenter); err != nil {
+					return err
+				}
+			}
 			applyMachineDetails(&obj.Spec.Template.Spec, details)
 			return nil
 		},
 	)
+}
+
+// rejectOtherDatacenter fails a worker patch whose datacenter is not the control-plane
+// datacenter. The CPI config lists only that datacenter, so a MachineDeployment override
+// in another datacenter would boot without a providerID.
+func rejectOtherDatacenter(vars map[string]apiextensionsv1.JSON, workerDatacenter string) error {
+	controlPlane, err := variables.Get[v1alpha1.VSphereMachineDetails](
+		vars,
+		v1alpha1.ClusterConfigVariableName,
+		v1alpha1.ControlPlaneConfigVariableName,
+		v1alpha1.VSphereVariableName,
+		VariableName,
+	)
+	if err != nil {
+		return fmt.Errorf(
+			"worker datacenter %q requires clusterConfig.controlPlane.vsphere.machineDetails.datacenter: %w",
+			workerDatacenter,
+			err,
+		)
+	}
+	if controlPlane.Datacenter != workerDatacenter {
+		return fmt.Errorf(
+			"worker datacenter %q must match the control-plane datacenter %q; the vSphere CPI searches only that datacenter",
+			workerDatacenter,
+			controlPlane.Datacenter,
+		)
+	}
+	return nil
 }
 
 func applyMachineDetails(spec *capvv1.VSphereMachineSpec, details v1alpha1.VSphereMachineDetails) {

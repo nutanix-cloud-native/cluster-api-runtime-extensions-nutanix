@@ -28,23 +28,23 @@ spec:
     - name: clusterConfig
       value:
         vsphere:
-          server: "${VSPHERE_SERVER}"
-          thumbprint: "${VSPHERE_TLS_THUMBPRINT}"
+          server: ${VSPHERE_SERVER}
+          thumbprint: ${VSPHERE_TLS_THUMBPRINT}
           controlPlaneEndpoint:
-            host: "${CONTROL_PLANE_ENDPOINT_IP}"
+            host: ${CONTROL_PLANE_ENDPOINT_IP}
             port: 6443
             virtualIP:
               provider: KubeVIP
           credentials:
             secretRef:
-              name: "${CLUSTER_NAME}-vsphere-credentials"
+              name: ${CLUSTER_NAME}-vsphere-credentials
         controlPlane:
           vsphere:
             machineDetails:
-              template: "${VSPHERE_TEMPLATE}"
-              datacenter: "${VSPHERE_DATACENTER}"
+              template: ${VSPHERE_TEMPLATE}
+              datacenter: ${VSPHERE_DATACENTER}
               networks:
-              - name: "${VSPHERE_NETWORK}"
+              - name: ${VSPHERE_NETWORK}
               numCPUs: 2
               memoryMiB: 8192
               diskGiB: 80
@@ -54,10 +54,10 @@ spec:
       value:
         vsphere:
           machineDetails:
-            template: "${VSPHERE_TEMPLATE}"
-            datacenter: "${VSPHERE_DATACENTER}"
+            template: ${VSPHERE_TEMPLATE}
+            datacenter: ${VSPHERE_DATACENTER}
             networks:
-            - name: "${VSPHERE_NETWORK}"
+            - name: ${VSPHERE_NETWORK}
             numCPUs: 2
             memoryMiB: 8192
             diskGiB: 80

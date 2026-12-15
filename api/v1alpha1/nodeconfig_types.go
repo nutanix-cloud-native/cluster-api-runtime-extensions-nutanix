@@ -214,7 +214,6 @@ type NodeRegistrationOptions struct {
 	IgnorePreflightErrors []string `json:"ignorePreflightErrors,omitempty"`
 }
 
-//nolint:gochecknoinits // Idiomatic to use init functions to register APIs with scheme.
 // +kubebuilder:object:root=true
 
 // VSphereWorkerNodeConfig is the Schema for the vsphereworkernodeconfigs API.
@@ -239,6 +238,7 @@ type VSphereWorkerNodeConfigSpec struct {
 	GenericNodeSpec `json:",inline"`
 }
 
+//nolint:gochecknoinits // Idiomatic to use init functions to register APIs with scheme.
 func init() {
 	objectTypes = append(objectTypes,
 		&AWSWorkerNodeConfig{},

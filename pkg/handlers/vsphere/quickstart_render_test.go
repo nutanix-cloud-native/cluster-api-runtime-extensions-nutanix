@@ -11,15 +11,83 @@ import (
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/yaml"
+
+	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/pkg/handlers/vsphere"
 )
 
-func TestQuickStartPreservesQuotedInputs(t *testing.T) {
+func TestQuickStartRoundTripsYAMLText(t *testing.T) {
 	t.Parallel()
 
 	raw, err := os.ReadFile("../../../examples/capi-quick-start/vsphere-cluster-cilium-helm-addon.yaml")
 	require.NoError(t, err)
 
-	inputs := map[string]string{
+	cases := []struct {
+		name   string
+		inputs map[string]string
+	}{
+		{
+			name: "spaces colons and hashes",
+			inputs: map[string]string{
+				"VSPHERE_DATACENTER": "0123",
+				"VSPHERE_NETWORK":    "dc: one #1",
+				"VSPHERE_PASSWORD":   "secret # suffix",
+				"VSPHERE_USERNAME":   "user # name",
+			},
+		},
+		{
+			name: "backslashes and quotes",
+			inputs: map[string]string{
+				"VSPHERE_PASSWORD":          "secret\\n${new}",
+				"VSPHERE_USERNAME":          "domain\\user",
+				"VSPHERE_TEMPLATE":          "say \"hi\"",
+				"VSPHERE_TLS_THUMBPRINT":    "it's",
+				"VSPHERE_SERVER":            "host\\path",
+				"VSPHERE_DATACENTER":        "dc\\west",
+				"VSPHERE_NETWORK":           "net \"prod\"",
+				"CONTROL_PLANE_ENDPOINT_IP": "192.0.2.10",
+			},
+		},
+	}
+
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			inputs := defaultQuickStartInputs()
+			for key, value := range tt.inputs {
+				inputs[key] = value
+			}
+			rendered, err := vsphere.SubstituteQuickStart(string(raw), inputs)
+			require.NoError(t, err)
+
+			cluster, secret := decodeQuickStart(t, rendered)
+			clusterConfig := variableValue(t, cluster, "clusterConfig")
+			workerConfig := variableValue(t, cluster, "workerConfig")
+
+			require.Equal(t, inputs["VSPHERE_DATACENTER"], stringAt(t, clusterConfig,
+				"controlPlane", "vsphere", "machineDetails", "datacenter"))
+			require.Equal(t, inputs["VSPHERE_DATACENTER"], stringAt(t, workerConfig,
+				"vsphere", "machineDetails", "datacenter"))
+			require.Equal(t, inputs["VSPHERE_NETWORK"], networkName(t, clusterConfig,
+				"controlPlane", "vsphere", "machineDetails", "networks"))
+			require.Equal(t, inputs["VSPHERE_NETWORK"], networkName(t, workerConfig,
+				"vsphere", "machineDetails", "networks"))
+			require.Equal(t, inputs["VSPHERE_TEMPLATE"], stringAt(t, clusterConfig,
+				"controlPlane", "vsphere", "machineDetails", "template"))
+			require.Equal(t, inputs["VSPHERE_SERVER"], stringAt(t, clusterConfig, "vsphere", "server"))
+			require.Equal(t, inputs["VSPHERE_TLS_THUMBPRINT"], stringAt(t, clusterConfig, "vsphere", "thumbprint"))
+			require.Equal(t, inputs["CONTROL_PLANE_ENDPOINT_IP"], stringAt(t, clusterConfig,
+				"vsphere", "controlPlaneEndpoint", "host"))
+			require.Equal(t, inputs["CLUSTER_NAME"]+"-vsphere-credentials", stringAt(t, clusterConfig,
+				"vsphere", "credentials", "secretRef", "name"))
+			require.Equal(t, inputs["CLUSTER_NAME"], stringAt(t, cluster, "metadata", "name"))
+			require.Equal(t, inputs["VSPHERE_USERNAME"], stringAt(t, secret, "stringData", "username"))
+			require.Equal(t, inputs["VSPHERE_PASSWORD"], stringAt(t, secret, "stringData", "password"))
+		})
+	}
+}
+
+func defaultQuickStartInputs() map[string]string {
+	return map[string]string{
 		"CLUSTER_NAME":                "demo",
 		"KUBERNETES_VERSION":          "v1.36.2",
 		"CONTROL_PLANE_MACHINE_COUNT": "1",
@@ -28,18 +96,15 @@ func TestQuickStartPreservesQuotedInputs(t *testing.T) {
 		"VSPHERE_TLS_THUMBPRINT":      "AA:BB:CC:DD",
 		"CONTROL_PLANE_ENDPOINT_IP":   "192.0.2.10",
 		"VSPHERE_TEMPLATE":            "ubuntu",
-		"VSPHERE_DATACENTER":          "0123",
-		"VSPHERE_NETWORK":             "dc: one #1",
-		"VSPHERE_USERNAME":            "user # name",
-		"VSPHERE_PASSWORD":            "secret # suffix",
+		"VSPHERE_DATACENTER":          "dc1",
+		"VSPHERE_NETWORK":             "net",
+		"VSPHERE_USERNAME":            "user",
+		"VSPHERE_PASSWORD":            "secret",
 	}
-	rendered := string(raw)
-	for key, value := range inputs {
-		rendered = strings.ReplaceAll(rendered, "${"+key+"}", value)
-	}
-	require.NotContains(t, rendered, "${")
+}
 
-	var cluster, secret map[string]any
+func decodeQuickStart(t *testing.T, rendered string) (cluster, secret map[string]any) {
+	t.Helper()
 	for _, doc := range strings.Split(rendered, "\n---\n") {
 		var obj unstructured.Unstructured
 		require.NoError(t, yaml.Unmarshal([]byte(doc), &obj.Object))
@@ -52,28 +117,7 @@ func TestQuickStartPreservesQuotedInputs(t *testing.T) {
 	}
 	require.NotNil(t, cluster)
 	require.NotNil(t, secret)
-
-	clusterConfig := variableValue(t, cluster, "clusterConfig")
-	workerConfig := variableValue(t, cluster, "workerConfig")
-
-	require.Equal(t, inputs["VSPHERE_DATACENTER"], stringAt(t, clusterConfig,
-		"controlPlane", "vsphere", "machineDetails", "datacenter"))
-	require.Equal(t, inputs["VSPHERE_DATACENTER"], stringAt(t, workerConfig,
-		"vsphere", "machineDetails", "datacenter"))
-	require.Equal(t, inputs["VSPHERE_NETWORK"], networkName(t, clusterConfig,
-		"controlPlane", "vsphere", "machineDetails", "networks"))
-	require.Equal(t, inputs["VSPHERE_NETWORK"], networkName(t, workerConfig,
-		"vsphere", "machineDetails", "networks"))
-	require.Equal(t, inputs["VSPHERE_SERVER"], stringAt(t, clusterConfig, "vsphere", "server"))
-	require.Equal(t, inputs["VSPHERE_TLS_THUMBPRINT"], stringAt(t, clusterConfig, "vsphere", "thumbprint"))
-	require.Equal(t, inputs["VSPHERE_TEMPLATE"], stringAt(t, clusterConfig,
-		"controlPlane", "vsphere", "machineDetails", "template"))
-	require.Equal(t, inputs["CONTROL_PLANE_ENDPOINT_IP"], stringAt(t, clusterConfig,
-		"vsphere", "controlPlaneEndpoint", "host"))
-	require.Equal(t, "demo-vsphere-credentials", stringAt(t, clusterConfig,
-		"vsphere", "credentials", "secretRef", "name"))
-	require.Equal(t, inputs["VSPHERE_USERNAME"], stringAt(t, secret, "stringData", "username"))
-	require.Equal(t, inputs["VSPHERE_PASSWORD"], stringAt(t, secret, "stringData", "password"))
+	return cluster, secret
 }
 
 func variableValue(t *testing.T, cluster map[string]any, name string) map[string]any {

@@ -19,3 +19,12 @@ Required inputs:
 
 See [vCenter]({{< ref "vcenter" >}}), [control plane endpoint]({{< ref "control-plane-endpoint" >}}), and
 [machine details]({{< ref "machine-details" >}}).
+
+## Quick start
+
+`examples/capi-quick-start/vsphere-cluster-cilium-helm-addon.yaml` is the cluster template.
+`clusterctl generate cluster` inserts environment values as raw text and then parses YAML, so a
+password or inventory name that contains a quote or a backslash is changed or rejected. Render that
+file with `SubstituteQuickStart` in `pkg/handlers/vsphere`. It writes each text value as a
+double-quoted YAML scalar before substitution. Machine counts and the Kubernetes version are
+inserted unchanged.

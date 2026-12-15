@@ -511,7 +511,6 @@ type NTP struct {
 	Servers []string `json:"servers"`
 }
 
-//nolint:gochecknoinits // Idiomatic to use init functions to register APIs with scheme.
 // +kubebuilder:object:root=true
 
 // VSphereClusterConfig is the Schema for the vsphereclusterconfigs API.
@@ -554,6 +553,7 @@ type VSphereClusterConfigSpec struct {
 	ExtraAPIServerCertSANs []string `json:"extraAPIServerCertSANs,omitempty"`
 }
 
+//nolint:gochecknoinits // Idiomatic to use init functions to register APIs with scheme.
 func init() {
 	objectTypes = append(objectTypes,
 		&AWSClusterConfig{},

@@ -27,37 +27,37 @@ spec:
         controlPlane:
           vsphere:
             machineDetails:
-              datacenter: "${VSPHERE_DATACENTER}"
+              datacenter: ${VSPHERE_DATACENTER}
               diskGiB: 80
               memoryMiB: 8192
               networks:
-              - name: "${VSPHERE_NETWORK}"
+              - name: ${VSPHERE_NETWORK}
               numCPUs: 2
-              template: "${VSPHERE_TEMPLATE}"
+              template: ${VSPHERE_TEMPLATE}
         kubeProxy:
           mode: disabled
         vsphere:
           controlPlaneEndpoint:
-            host: "${CONTROL_PLANE_ENDPOINT_IP}"
+            host: ${CONTROL_PLANE_ENDPOINT_IP}
             port: 6443
             virtualIP:
               provider: KubeVIP
           credentials:
             secretRef:
-              name: "${CLUSTER_NAME}-vsphere-credentials"
-          server: "${VSPHERE_SERVER}"
-          thumbprint: "${VSPHERE_TLS_THUMBPRINT}"
+              name: ${CLUSTER_NAME}-vsphere-credentials
+          server: ${VSPHERE_SERVER}
+          thumbprint: ${VSPHERE_TLS_THUMBPRINT}
     - name: workerConfig
       value:
         vsphere:
           machineDetails:
-            datacenter: "${VSPHERE_DATACENTER}"
+            datacenter: ${VSPHERE_DATACENTER}
             diskGiB: 80
             memoryMiB: 8192
             networks:
-            - name: "${VSPHERE_NETWORK}"
+            - name: ${VSPHERE_NETWORK}
             numCPUs: 2
-            template: "${VSPHERE_TEMPLATE}"
+            template: ${VSPHERE_TEMPLATE}
     version: ${KUBERNETES_VERSION}
     workers:
       machineDeployments:
@@ -70,8 +70,8 @@ kind: Secret
 metadata:
   labels:
     cluster.x-k8s.io/provider: vsphere
-  name: "${CLUSTER_NAME}-vsphere-credentials"
+  name: ${CLUSTER_NAME}-vsphere-credentials
 stringData:
-  password: "${VSPHERE_PASSWORD}"
-  username: "${VSPHERE_USERNAME}"
+  password: ${VSPHERE_PASSWORD}
+  username: ${VSPHERE_USERNAME}
 type: Opaque

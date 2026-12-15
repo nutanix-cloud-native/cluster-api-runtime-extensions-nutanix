@@ -68,7 +68,11 @@ never become Running.
   `thumbprint` stay unset.
 - **R10.** The cluster handler runs `genericmutation.MetaMutators` and `ControlPlaneMetaMutators`.
 - **R11.** `vsphereWorkerv7configpatch` patches each MachineDeployment template from
-  `workerConfig.vsphere.machineDetails` and runs `WorkerMetaMutators`.
+  `workerConfig.vsphere.machineDetails` and runs `WorkerMetaMutators`. The worker
+  `datacenter`, including a MachineDeployment override, must equal
+  `clusterConfig.controlPlane.vsphere.machineDetails.datacenter`. A mismatch fails the
+  patch and names both values. The CPI searches only the control-plane datacenter, so a
+  worker in another datacenter would boot without a providerID.
 - **R12.** Mutators treat an absent `clusterConfig.vsphere`, `controlPlane.vsphere`, or
   `workerConfig.vsphere` as a no-op. Admission rejects those omissions for classes that use
   CAREN's vSphere schemas.
@@ -100,7 +104,10 @@ never become Running.
   the Secret is missing or `username` / `password` is absent or empty. The message names the key
   and contains no value. Nothing is written to the workload cluster in that case.
 - **R16.** The hook server-side applies Secret `kube-system/vsphere-cloud-secret`
-  (`server_0`, `username_0`, `password_0`) and ConfigMap `kube-system/cloud-config`
+  (`server_0`, `username_0`, `password_0`) and then, under `retry.RetryOnConflict`,
+  removes any other key. Server-side apply alone leaves keys owned by another field
+  manager, and CPI v1.36.0 rejects those. It also server-side applies ConfigMap
+  `kube-system/cloud-config`
   key `vsphere.conf`, YAML-marshalled with the CPI field names:
   `global.port: 443`, `secretName`, `secretNamespace`, `thumbprint` or else `insecureFlag: true`,
   and `vcenter[<server>]` with `server` and `datacenters: [<control-plane datacenter>]`. No `labels`.

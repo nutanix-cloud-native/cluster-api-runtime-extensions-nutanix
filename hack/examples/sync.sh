@@ -88,17 +88,6 @@ kustomize build --load-restrictor LoadRestrictionsNone \
 #shellcheck disable=SC2016
 sed -i'' 's/${AMI_LOOKUP_ORG}/"${AMI_LOOKUP_ORG}"/' "${EXAMPLE_CLUSTERS_DIR}"/*.yaml
 
-# Kustomize re-emits clusterctl placeholders without quotes. clusterctl substitutes
-# before YAML parsing, so an unquoted 0123 becomes octal and a value containing
-# " #" is truncated as a comment.
-#shellcheck disable=SC2016
-for var in VSPHERE_SERVER VSPHERE_TLS_THUMBPRINT CONTROL_PLANE_ENDPOINT_IP VSPHERE_TEMPLATE VSPHERE_DATACENTER VSPHERE_NETWORK VSPHERE_USERNAME VSPHERE_PASSWORD; do
-  sed -i'' "s/\${${var}}/\"\${${var}}\"/g" "${EXAMPLE_CLUSTERS_DIR}/vsphere-cluster-cilium-helm-addon.yaml"
-done
-#shellcheck disable=SC2016
-sed -i'' 's/${CLUSTER_NAME}-vsphere-credentials/"${CLUSTER_NAME}-vsphere-credentials"/g' \
-  "${EXAMPLE_CLUSTERS_DIR}/vsphere-cluster-cilium-helm-addon.yaml"
-
 # TODO Remove once kustomize supports retaining quotes in what will be numeric values.
 #shellcheck disable=SC2016
 sed -i'' 's/\( cluster.x-k8s.io\/cluster-api-autoscaler-node-group-\(min\|max\)-size\): \(${WORKER_MACHINE_COUNT}\)/\1: "\3"/' "${EXAMPLE_CLUSTERS_DIR}"/*.yaml

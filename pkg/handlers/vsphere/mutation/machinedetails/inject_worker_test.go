@@ -40,19 +40,8 @@ var _ = Describe("Generate vSphere worker machine detail patches", func() {
 	It("maps worker machine details", func() {
 		item := request.NewWorkerVSphereMachineTemplateRequestItem("")
 		patched, err := request.ApplyGeneratePatches(patchGenerator(), []runtimehooksv1.Variable{
-			capitest.VariableWithValue(
-				v1alpha1.WorkerConfigVariableName,
-				v1alpha1.VSphereMachineDetails{
-					Template:   "worker-tpl",
-					Datacenter: "dc1",
-					Networks:   []v1alpha1.VSphereNetwork{{Name: "net"}},
-					NumCPUs:    2,
-					MemoryMiB:  4096,
-					DiskGiB:    40,
-				},
-				v1alpha1.VSphereVariableName,
-				VariableName,
-			),
+			workerDetails("dc1"),
+			controlPlaneDatacenter("dc1"),
 			workerBuiltin,
 		}, item)
 		Expect(err).NotTo(HaveOccurred())
@@ -70,4 +59,41 @@ var _ = Describe("Generate vSphere worker machine detail patches", func() {
 		Expect(spec.Server).To(BeEmpty())
 		Expect(spec.Thumbprint).To(BeEmpty())
 	})
+
+	It("rejects a MachineDeployment datacenter override that differs from the control plane", func() {
+		item := request.NewWorkerVSphereMachineTemplateRequestItem("")
+		_, err := request.ApplyGeneratePatches(patchGenerator(), []runtimehooksv1.Variable{
+			workerDetails("worker-dc"),
+			controlPlaneDatacenter("cp-dc"),
+			workerBuiltin,
+		}, item)
+		Expect(err).To(MatchError(ContainSubstring(`worker datacenter "worker-dc"`)))
+		Expect(err).To(MatchError(ContainSubstring(`control-plane datacenter "cp-dc"`)))
+	})
 })
+
+func workerDetails(datacenter string) runtimehooksv1.Variable {
+	return capitest.VariableWithValue(
+		v1alpha1.WorkerConfigVariableName,
+		v1alpha1.VSphereMachineDetails{
+			Template:   "worker-tpl",
+			Datacenter: datacenter,
+			Networks:   []v1alpha1.VSphereNetwork{{Name: "net"}},
+			NumCPUs:    2,
+			MemoryMiB:  4096,
+			DiskGiB:    40,
+		},
+		v1alpha1.VSphereVariableName,
+		VariableName,
+	)
+}
+
+func controlPlaneDatacenter(datacenter string) runtimehooksv1.Variable {
+	return capitest.VariableWithValue(
+		v1alpha1.ClusterConfigVariableName,
+		v1alpha1.VSphereMachineDetails{Datacenter: datacenter},
+		v1alpha1.ControlPlaneConfigVariableName,
+		v1alpha1.VSphereVariableName,
+		VariableName,
+	)
+}

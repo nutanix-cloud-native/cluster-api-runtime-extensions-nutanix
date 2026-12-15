@@ -17,6 +17,10 @@ Required fields:
 datacenters with commas and then splits and trims them, so those characters would select a different datacenter.
 `my dc`, `dc: one #1`, and `0123` are accepted.
 
+The vSphere CPI is configured with only the control-plane datacenter, and it searches only that list. A worker
+`datacenter`, including a MachineDeployment variable override, must be the same value. CAREN rejects the patch
+otherwise, before the VM is created. A worker in a different datacenter would boot without a providerID.
+
 Optional fields are `folder`, `resourcePool`, `datastore`, and `storagePolicyName`.
 
 `diskGiB` must also be at least the source VM template's disk size. Admission cannot check the template. A smaller
