@@ -80,7 +80,7 @@ func TestNutanixChecker_Init(t *testing.T) {
 		},
 		filesNFSv4ChecksFactory: func(cd *checkDependencies) []preflight.Check {
 			return record("filesNFSv4")
-    },
+		},
 		flowNetworkSecurityDSRToSNATCheckerFactory: func(cd *checkDependencies) []preflight.Check {
 			return record("flowNetworkSecurityDSRToSNAT")
 		},
@@ -88,7 +88,7 @@ func TestNutanixChecker_Init(t *testing.T) {
 
 	checker.Init(context.Background(), nil, &clusterv1beta2.Cluster{}, nil)
 
-	if !assert.Len(t, calls, 11) {
+	if !assert.Len(t, calls, 12) {
 		return
 	}
 	assert.Equal(t, []string{"configuration", "credentials", "prismCentralVersion"}, calls[:3])

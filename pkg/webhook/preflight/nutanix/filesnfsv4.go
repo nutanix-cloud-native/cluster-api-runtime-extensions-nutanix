@@ -31,8 +31,8 @@ const (
 	csiStorageTypeNutanixFiles                = "NutanixFiles"
 	csiParameterKeyNFSServerName              = "nfsServerName"
 	csiParameterKeyNFSServer                  = "nfsServer"
-	csiParameterKeyProvisionerSecretName      = "csi.storage.k8s.io/provisioner-secret-name"      //nolint:gosec // CSI parameter key, not a credential.
-	csiParameterKeyProvisionerSecretNamespace = "csi.storage.k8s.io/provisioner-secret-namespace" //nolint:gosec // CSI parameter key, not a credential.
+	csiParameterKeyProvisionerSecretName      = "csi.storage.k8s.io/provisioner-secret-name"      //nolint:gosec,lll // CSI parameter key, not a credential.
+	csiParameterKeyProvisionerSecretNamespace = "csi.storage.k8s.io/provisioner-secret-namespace" //nolint:gosec,lll // CSI parameter key, not a credential.
 	filesKeySecretDataKey                     = "files-key"
 	defaultNutanixFilesAPIPort                = 9440
 	filesNFSv4CheckTimeout                    = 30 * time.Second
@@ -60,10 +60,10 @@ type directFilesNFSVersionClient interface {
 	FilesNFSVersion(context.Context) (convergedv4.FilesNFSVersion, error)
 }
 
-type directFilesNFSVersionClientFactory func(prismgoclient.Credentials) (directFilesNFSVersionClient, error)
+type directFilesNFSVersionClientFactory func(*prismgoclient.Credentials) (directFilesNFSVersionClient, error)
 
-func newDirectFilesNFSVersionClient(credentials prismgoclient.Credentials) (directFilesNFSVersionClient, error) {
-	return convergedv4.NewClient(credentials)
+func newDirectFilesNFSVersionClient(credentials *prismgoclient.Credentials) (directFilesNFSVersionClient, error) {
+	return convergedv4.NewClient(*credentials)
 }
 
 type fileServerRef struct {
@@ -138,8 +138,10 @@ func (c *filesNFSv4Check) evaluateStorageClass(
 	fsRef, ok := fileServerRefFromStorageClass(sc)
 	if !ok {
 		result.Warnings = append(result.Warnings, fmt.Sprintf(
-			"StorageClass %q specifies neither %q nor %q, so its Nutanix Files server cannot be identified; skipping its NFSv4 check.",
-			sc.Name, csiParameterKeyNFSServerName, csiParameterKeyNFSServer,
+			"StorageClass %q specifies neither %q nor %q, so its Nutanix Files server cannot be identified; skipping its NFSv4 check.", //nolint:lll // Long format string.
+			sc.Name,
+			csiParameterKeyNFSServerName,
+			csiParameterKeyNFSServer,
 		))
 		return
 	}
@@ -147,8 +149,10 @@ func (c *filesNFSv4Check) evaluateStorageClass(
 	getter, err := c.nfsVersionGetterFactory(ctx, remoteClient, sc, fsRef, c.nclient)
 	if err != nil {
 		result.Warnings = append(result.Warnings, fmt.Sprintf(
-			"Could not resolve credentials to check the NFS version of Nutanix Files server %q for StorageClass %q (%s); skipping its NFSv4 check.",
-			fsRef.identifier, sc.Name, err,
+			"Could not resolve credentials to check the NFS version of Nutanix Files server %q for StorageClass %q (%s); skipping its NFSv4 check.", //nolint:lll // Long format string.
+			fsRef.identifier,
+			sc.Name,
+			err,
 		))
 		return
 	}
@@ -159,14 +163,17 @@ func (c *filesNFSv4Check) evaluateStorageClass(
 	if err != nil {
 		result.Warnings = append(result.Warnings, fmt.Sprintf(
 			"Could not determine the NFS version of Nutanix Files server %q for StorageClass %q (%s); skipping its NFSv4 check.",
-			fsRef.identifier, sc.Name, err,
+			fsRef.identifier,
+			sc.Name,
+			err,
 		))
 		return
 	}
 	if version == nfsVersionUnknown {
 		result.Warnings = append(result.Warnings, fmt.Sprintf(
-			"The NFS version of Nutanix Files server %q for StorageClass %q could not be determined (the Files API returned no usable value); skipping its NFSv4 check.",
-			fsRef.identifier, sc.Name,
+			"The NFS version of Nutanix Files server %q for StorageClass %q could not be determined (the Files API returned no usable value); skipping its NFSv4 check.", //nolint:lll // Long format string.
+			fsRef.identifier,
+			sc.Name,
 		))
 		return
 	}
@@ -177,8 +184,9 @@ func (c *filesNFSv4Check) evaluateStorageClass(
 	result.Allowed = false
 	result.Causes = append(result.Causes, preflight.Cause{
 		Message: fmt.Sprintf(
-			"StorageClass %q uses Nutanix Files server %q which is configured for NFSv3 only. Cluster update requires NFSv4: either enable NFSv4 on the file server, or add `nfsvers=4.1` to the StorageClass `mountOptions`.",
-			sc.Name, fsRef.identifier,
+			"StorageClass %q uses Nutanix Files server %q which is configured for NFSv3 only. Cluster update requires NFSv4: either enable NFSv4 on the file server, or add `nfsvers=4.1` to the StorageClass `mountOptions`.", //nolint:lll // Long format string.
+			sc.Name,
+			fsRef.identifier,
 		),
 		Field: fmt.Sprintf("StorageClass/%s", sc.Name),
 	})
@@ -187,7 +195,8 @@ func (c *filesNFSv4Check) evaluateStorageClass(
 func storageClassPinsNFSv4(mountOptions []string) bool {
 	for _, option := range mountOptions {
 		key, value, found := strings.Cut(strings.TrimSpace(option), "=")
-		if found && (strings.EqualFold(strings.TrimSpace(key), "nfsvers") || strings.EqualFold(strings.TrimSpace(key), "vers")) &&
+		if found &&
+			(strings.EqualFold(strings.TrimSpace(key), "nfsvers") || strings.EqualFold(strings.TrimSpace(key), "vers")) &&
 			strings.HasPrefix(strings.TrimSpace(value), "4") {
 			return true
 		}
@@ -205,7 +214,10 @@ func fileServerRefFromStorageClass(sc *storagev1.StorageClass) (fileServerRef, b
 	return fileServerRef{}, false
 }
 
-func listNutanixFilesStorageClasses(ctx context.Context, remoteClient ctrlclient.Client) ([]storagev1.StorageClass, error) {
+func listNutanixFilesStorageClasses(
+	ctx context.Context,
+	remoteClient ctrlclient.Client,
+) ([]storagev1.StorageClass, error) {
 	listCtx, cancel := context.WithTimeout(ctx, filesNFSv4SubCallTimeout)
 	defer cancel()
 	list := &storagev1.StorageClassList{}
@@ -216,7 +228,8 @@ func listNutanixFilesStorageClasses(ctx context.Context, remoteClient ctrlclient
 	candidates := make([]storagev1.StorageClass, 0, len(list.Items))
 	for i := range list.Items {
 		sc := list.Items[i]
-		if sc.Provisioner == nutanixCSIProvisioner && sc.Parameters[csiParameterKeyStorageType] == csiStorageTypeNutanixFiles {
+		if sc.Provisioner == nutanixCSIProvisioner &&
+			sc.Parameters[csiParameterKeyStorageType] == csiStorageTypeNutanixFiles {
 			candidates = append(candidates, sc)
 		}
 	}
@@ -235,8 +248,16 @@ func newFilesNFSv4Checks(cd *checkDependencies) []preflight.Check {
 		log:                 cd.log,
 		nclient:             cd.nclient,
 		clusterClientGetter: remote.NewClusterClient,
-		nfsVersionGetterFactory: func(ctx context.Context, remoteClient ctrlclient.Client, sc *storagev1.StorageClass, fsRef fileServerRef, nclient client) (filesNFSVersionGetter, error) {
-			return newFilesNFSVersionGetter(ctx, remoteClient, sc, fsRef, nclient, cache, newDirectFilesNFSVersionClient)
+		nfsVersionGetterFactory: func(ctx context.Context, remoteClient ctrlclient.Client, sc *storagev1.StorageClass, fsRef fileServerRef, nclient client) (filesNFSVersionGetter, error) { //nolint:lll // Long format string.
+			return newFilesNFSVersionGetter(
+				ctx,
+				remoteClient,
+				sc,
+				fsRef,
+				nclient,
+				cache,
+				newDirectFilesNFSVersionClient,
+			)
 		},
 	}}
 }
@@ -254,7 +275,11 @@ func newFilesLookupCache() *filesLookupCache {
 	return &filesLookupCache{versions: map[string]nfsVersionEntry{}}
 }
 
-func (c *filesLookupCache) lookup(ctx context.Context, key string, get func(context.Context) (nfsVersion, error)) (nfsVersion, error) {
+func (c *filesLookupCache) lookup(
+	ctx context.Context,
+	key string,
+	get func(context.Context) (nfsVersion, error),
+) (nfsVersion, error) {
 	if entry, ok := c.versions[key]; ok {
 		return entry.version, entry.err
 	}
@@ -284,13 +309,16 @@ func newFilesNFSVersionGetter(
 ) (filesNFSVersionGetter, error) {
 	credentials, err := filesCredentialsFromProvisionerSecret(ctx, remoteClient, sc)
 	if err == nil {
-		directClient, err := newClient(*credentials)
+		directClient, err := newClient(credentials)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create Nutanix Files client: %w", err)
 		}
 		return cachedFilesNFSVersionGetter{
 			cache: cache,
-			key:   strings.Join([]string{"direct", credentials.Endpoint, credentials.Username, fsRef.identifier}, "\x00"),
+			key: strings.Join(
+				[]string{"direct", credentials.Endpoint, credentials.Username, fsRef.identifier},
+				"\x00",
+			),
 			get: func(ctx context.Context) (nfsVersion, error) {
 				version, err := directClient.FilesNFSVersion(ctx)
 				return mapNFSVersion(version), err
@@ -302,7 +330,7 @@ func newFilesNFSVersionGetter(
 	}
 	return cachedFilesNFSVersionGetter{
 		cache: cache,
-		key:   strings.Join([]string{"prism-central", fsRef.identifier}, "\x00"),
+		key:   "prism-central" + "\x00" + fsRef.identifier,
 		get: func(ctx context.Context) (nfsVersion, error) {
 			version, err := pcClient.FilesNFSVersionFromPC(ctx, fsRef.identifier)
 			return mapNFSVersion(version), err
@@ -328,7 +356,11 @@ func filesCredentialsFromProvisionerSecret(
 	}
 	raw, ok := secret.Data[filesKeySecretDataKey]
 	if !ok {
-		return nil, fmt.Errorf("CSI provisioner secret %s/%s does not contain usable Nutanix Files credentials", namespace, name)
+		return nil, fmt.Errorf(
+			"CSI provisioner secret %s/%s does not contain usable Nutanix Files credentials",
+			namespace,
+			name,
+		)
 	}
 	parts := strings.SplitN(strings.TrimSpace(string(raw)), ":", 3)
 	if len(parts) != 3 || parts[0] == "" {
@@ -344,13 +376,13 @@ func filesCredentialsFromProvisionerSecret(
 	}, nil
 }
 
-func splitHostPort(endpoint string, defaultPort int) (string, int) {
+func splitHostPort(endpoint string, defaultPort int) (host string, port int) {
 	endpoint = strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(endpoint), "https://"), "http://")
-	host, port, found := strings.Cut(endpoint, ":")
+	host, portStr, found := strings.Cut(endpoint, ":")
 	if !found {
 		return endpoint, defaultPort
 	}
-	value, err := strconv.Atoi(strings.TrimSpace(port))
+	value, err := strconv.Atoi(strings.TrimSpace(portStr))
 	if err != nil || value <= 0 {
 		return host, defaultPort
 	}

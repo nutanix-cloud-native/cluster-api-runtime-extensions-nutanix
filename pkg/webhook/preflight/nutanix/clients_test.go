@@ -9,8 +9,9 @@ import (
 	"testing"
 	"time"
 
-	convergedv4 "github.com/nutanix-cloud-native/prism-go-client/converged/v4"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
+
+	convergedv4 "github.com/nutanix-cloud-native/prism-go-client/converged/v4"
 )
 
 type mockKubeClient struct {

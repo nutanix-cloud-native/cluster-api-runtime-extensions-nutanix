@@ -39,9 +39,12 @@ func (f fakeFilesNFSVersionGetter) NFSVersion(_ context.Context) (nfsVersion, er
 
 func filesStorageClass(name, fileServer string, mountOptions []string) *storagev1.StorageClass {
 	return &storagev1.StorageClass{
-		ObjectMeta:   metav1.ObjectMeta{Name: name},
-		Provisioner:  nutanixCSIProvisioner,
-		Parameters:   map[string]string{csiParameterKeyStorageType: csiStorageTypeNutanixFiles, csiParameterKeyNFSServerName: fileServer},
+		ObjectMeta:  metav1.ObjectMeta{Name: name},
+		Provisioner: nutanixCSIProvisioner,
+		Parameters: map[string]string{
+			csiParameterKeyStorageType:   csiStorageTypeNutanixFiles,
+			csiParameterKeyNFSServerName: fileServer,
+		},
 		MountOptions: mountOptions,
 	}
 }
@@ -137,9 +140,14 @@ func TestNewFilesNFSVersionGetter(t *testing.T) {
 	t.Run("uses files-key credentials for direct lookup", func(t *testing.T) {
 		var gotCredentials prismgoclient.Credentials
 		getter, err := newFilesNFSVersionGetter(
-			context.Background(), remoteClient, sc, fileServerRef{identifier: "fs-1"}, &clientWrapper{}, newFilesLookupCache(),
-			func(credentials prismgoclient.Credentials) (directFilesNFSVersionClient, error) {
-				gotCredentials = credentials
+			context.Background(),
+			remoteClient,
+			sc,
+			fileServerRef{identifier: "fs-1"},
+			&clientWrapper{},
+			newFilesLookupCache(),
+			func(credentials *prismgoclient.Credentials) (directFilesNFSVersionClient, error) {
+				gotCredentials = *credentials
 				return fakeDirectFilesClient{version: convergedv4.FilesNFSVersionV4}, nil
 			},
 		)
@@ -156,15 +164,19 @@ func TestNewFilesNFSVersionGetter(t *testing.T) {
 		pcCalls := 0
 		var identifier string
 		getter, err := newFilesNFSVersionGetter(
-			context.Background(), fake.NewClientBuilder().WithScheme(scheme).Build(), filesStorageClass("files", "fs-1", nil),
-			fileServerRef{identifier: "fs-1"}, &clientWrapper{
+			context.Background(),
+			fake.NewClientBuilder().WithScheme(scheme).Build(),
+			filesStorageClass("files", "fs-1", nil),
+			fileServerRef{identifier: "fs-1"},
+			&clientWrapper{
 				FilesNFSVersionFromPCFunc: func(_ context.Context, gotIdentifier string) (convergedv4.FilesNFSVersion, error) {
 					pcCalls++
 					identifier = gotIdentifier
 					return convergedv4.FilesNFSVersionV3, nil
 				},
-			}, newFilesLookupCache(),
-			func(prismgoclient.Credentials) (directFilesNFSVersionClient, error) {
+			},
+			newFilesLookupCache(),
+			func(*prismgoclient.Credentials) (directFilesNFSVersionClient, error) {
 				return nil, assert.AnError
 			},
 		)
@@ -179,13 +191,18 @@ func TestNewFilesNFSVersionGetter(t *testing.T) {
 	t.Run("passes static mount endpoint to Prism Central", func(t *testing.T) {
 		var identifier string
 		getter, err := newFilesNFSVersionGetter(
-			context.Background(), fake.NewClientBuilder().WithScheme(scheme).Build(), filesStorageClass("files", "unused", nil),
-			fileServerRef{identifier: "10.15.98.173", isFQDN: true}, &clientWrapper{
+			context.Background(),
+			fake.NewClientBuilder().WithScheme(scheme).Build(),
+			filesStorageClass("files", "unused", nil),
+			fileServerRef{identifier: "10.15.98.173", isFQDN: true},
+			&clientWrapper{
 				FilesNFSVersionFromPCFunc: func(_ context.Context, gotIdentifier string) (convergedv4.FilesNFSVersion, error) {
 					identifier = gotIdentifier
 					return convergedv4.FilesNFSVersionV4, nil
 				},
-			}, newFilesLookupCache(), newDirectFilesNFSVersionClient,
+			},
+			newFilesLookupCache(),
+			newDirectFilesNFSVersionClient,
 		)
 		require.NoError(t, err)
 		_, err = getter.NFSVersion(context.Background())

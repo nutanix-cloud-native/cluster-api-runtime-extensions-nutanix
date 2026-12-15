@@ -31,7 +31,7 @@ var Checker = &nutanixChecker{
 	controlPlaneEndpointChecksFactory:          newControlPlaneEndpointChecks,
 	metroChecksFactory:                         newMetroChecks,
 	flowNetworkSecurityDSRToSNATCheckerFactory: newFlowNetworkSecurityDSRToSNATChecker,
-  filesNFSv4ChecksFactory:                    newFilesNFSv4Checks,
+	filesNFSv4ChecksFactory:                    newFilesNFSv4Checks,
 }
 
 type nutanixChecker struct {
