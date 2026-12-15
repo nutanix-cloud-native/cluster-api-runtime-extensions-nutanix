@@ -173,6 +173,7 @@ func TestHelmChartRenderedYAML(t *testing.T) {
 		"--api-versions=infrastructure.cluster.x-k8s.io/v1beta2/AWSClusterTemplate",
 		"--api-versions=infrastructure.cluster.x-k8s.io/v1beta2/AWSManagedClusterTemplate",
 		"--api-versions=infrastructure.cluster.x-k8s.io/v1beta1/DockerClusterTemplate",
+		"--api-versions=infrastructure.cluster.x-k8s.io/v1beta2/VSphereClusterTemplate",
 	)
 	renderedBytes, err := cmd.CombinedOutput()
 	require.NoError(t, err, "helm template failed:\n%s", string(renderedBytes))
@@ -214,6 +215,14 @@ func addonTemplateTestCases() map[string][]templateTestCase {
 	}
 
 	return map[string][]templateTestCase{
+		"ccm/vsphere/values-template.yaml": {
+			{
+				name: "default",
+				data: map[string]any{
+					"CPIVersion": "v1.36.0",
+				},
+			},
+		},
 		"aws-load-balancer-controller/values-template.yaml": {
 			{
 				name: "eks",
