@@ -1,0 +1,7 @@
+# Copyright 2026 Nutanix. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+config:
+  enabled: false
+daemonset:
+  tag: "{{ .CPIVersion }}"

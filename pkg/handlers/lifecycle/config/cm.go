@@ -28,6 +28,7 @@ const (
 	LocalPathProvisionerCSI   Component = "local-path-provisioner-csi"
 	AWSEBSCSI                 Component = "aws-ebs-csi"
 	AWSCCM                    Component = "aws-ccm"
+	VSphereCPI                Component = "vsphere-cpi"
 	AWSLoadBalancerController Component = "aws-load-balancer-controller"
 	COSIController            Component = "cosi-controller"
 	CNCFDistributionRegistry  Component = "cncf-distribution-registry"

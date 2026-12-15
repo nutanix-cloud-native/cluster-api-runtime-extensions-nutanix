@@ -38,6 +38,8 @@ var (
 	genericClusterConfigCRDDefinition []byte
 	//go:embed crds/caren.nutanix.com_eksclusterconfigs.yaml
 	eksClusterConfigCRDDefinition []byte
+	//go:embed crds/caren.nutanix.com_vsphereclusterconfigs.yaml
+	vsphereClusterConfigCRDDefinition []byte
 
 	dockerClusterConfigVariableSchema = variables.MustSchemaFromCRDYAML(
 		dockerClusterConfigCRDDefinition,
@@ -56,6 +58,9 @@ var (
 	)
 	eksClusterConfigVariableSchema = variables.MustSchemaFromCRDYAML(
 		eksClusterConfigCRDDefinition,
+	)
+	vsphereClusterConfigVariableSchema = variables.MustSchemaFromCRDYAML(
+		vsphereClusterConfigCRDDefinition,
 	)
 )
 
@@ -507,11 +512,54 @@ type NTP struct {
 }
 
 //nolint:gochecknoinits // Idiomatic to use init functions to register APIs with scheme.
+// +kubebuilder:object:root=true
+
+// VSphereClusterConfig is the Schema for the vsphereclusterconfigs API.
+type VSphereClusterConfig struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+
+	// +kubebuilder:validation:Optional
+	Spec *VSphereClusterConfigSpec `json:"spec,omitempty"`
+}
+
+func (s VSphereClusterConfig) VariableSchema() clusterv1.VariableSchema { //nolint:gocritic,lll // Passed by value for no potential side-effect.
+	return vsphereClusterConfigVariableSchema
+}
+
+// VSphereClusterConfigSpec defines the desired state of VSphereClusterConfig.
+type VSphereClusterConfigSpec struct {
+	// +kubebuilder:validation:Required
+	VSphere *VSphereSpec `json:"vsphere"`
+
+	KubeadmClusterConfigSpec `json:",inline"`
+	GenericClusterConfigSpec `json:",inline"`
+
+	// KubeProxy defines the configuration for kube-proxy.
+	// +kubebuilder:validation:Optional
+	KubeProxy *KubeProxy `json:"kubeProxy,omitempty"`
+
+	// +kubebuilder:validation:Optional
+	Addons *VSphereAddons `json:"addons,omitempty"`
+
+	// +kubebuilder:validation:Required
+	ControlPlane *VSphereControlPlaneSpec `json:"controlPlane"`
+
+	// Subject Alternative Names for the API Server signing cert.
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:UniqueItems=true
+	// +kubebuilder:validation:items:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`
+	// +kubebuilder:validation:MaxItems=100
+	// +kubebuilder:validation:items:MaxLength=253
+	ExtraAPIServerCertSANs []string `json:"extraAPIServerCertSANs,omitempty"`
+}
+
 func init() {
 	objectTypes = append(objectTypes,
 		&AWSClusterConfig{},
 		&DockerClusterConfig{},
 		&NutanixClusterConfig{},
 		&EKSClusterConfig{},
+		&VSphereClusterConfig{},
 	)
 }

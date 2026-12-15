@@ -1,0 +1,83 @@
+# Copyright 2026 Nutanix. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+- ../../../bases/vsphere/clusterclass
+
+sortOptions:
+  order: fifo
+
+patches:
+  - target:
+      kind: ClusterClass
+    patch: |-
+      - op: "add"
+        path: "/spec/patches"
+        value:
+          - name: "cluster-config"
+            external:
+              generatePatchesExtension: "vsphereclusterv7configpatch-gp.cluster-api-runtime-extensions-nutanix"
+              discoverVariablesExtension: "vsphereclusterconfigvars-dv.cluster-api-runtime-extensions-nutanix"
+          - name: "worker-config"
+            external:
+              generatePatchesExtension: "vsphereworkerv7configpatch-gp.cluster-api-runtime-extensions-nutanix"
+              discoverVariablesExtension: "vsphereworkerconfigvars-dv.cluster-api-runtime-extensions-nutanix"
+
+  - target:
+      kind: KubeadmControlPlaneTemplate
+    path: ../../../patches/initialize/kubeadmcontrolplanetemplate/kubelet-configuration.yaml
+  - target:
+      kind: KubeadmControlPlaneTemplate
+    path: ../../../patches/initialize/kubeadmcontrolplanetemplate/postkubeadmcommands.yaml
+  - target:
+      kind: KubeadmControlPlaneTemplate
+    path: ../../../patches/initialize/kubeadmcontrolplanetemplate/api-server.yaml
+  - target:
+      kind: KubeadmControlPlaneTemplate
+    path: ../../../patches/initialize/kubeadmcontrolplanetemplate/extraargs.yaml
+  - target:
+      kind: KubeadmControlPlaneTemplate
+    path: ../../../patches/initialize/kubeadmcontrolplanetemplate/scheduler.yaml
+  - target:
+      kind: KubeadmControlPlaneTemplate
+    path: ../../../patches/initialize/kubeadmcontrolplanetemplate/patches.yaml
+
+  - target:
+      kind: KubeadmConfigTemplate
+    path: ../../../patches/initialize/kubeadmconfigtemplate/files.yaml
+  - target:
+      kind: KubeadmConfigTemplate
+    path: ../../../patches/initialize/kubeadmconfigtemplate/postkubeadmcommands.yaml
+  - target:
+      kind: KubeadmConfigTemplate
+    path: ../../../patches/initialize/kubeadmconfigtemplate/kubelet-configuration.yaml
+  - target:
+      kind: KubeadmConfigTemplate
+    path: ../../../patches/initialize/kubeadmconfigtemplate/patches.yaml
+
+  - target:
+      kind: KubeadmControlPlaneTemplate
+    path: ../../../patches/cis/kubeadmcontrolplanetemplate/control-plane-flags-nutanix.yaml
+  - target:
+      kind: KubeadmControlPlaneTemplate
+    path: ../../../patches/cis/kubeadmcontrolplanetemplate/kubelet-configuration.yaml
+  - target:
+      kind: KubeadmControlPlaneTemplate
+    path: ../../../patches/cis/kubeadmcontrolplanetemplate/kubelet-file-permissions.yaml
+  - target:
+      kind: KubeadmControlPlaneTemplate
+    path: ../../../patches/cis/admissionconfiguration-nutanix.yaml
+
+  - target:
+      kind: KubeadmConfigTemplate
+    path: ../../../patches/cis/kubeadmconfigtemplate/kubelet-configuration.yaml
+  - target:
+      kind: KubeadmConfigTemplate
+    path: ../../../patches/cis/kubeadmconfigtemplate/kubelet-file-permissions.yaml
+
+  - target:
+      kind: KubeadmControlPlaneTemplate
+    path: ../../../patches/stig/kubeadmcontrolplanetemplate/control-plane-flags-nutanix.yaml

@@ -61,6 +61,7 @@ const (
 const (
 	CCMProviderAWS     = "aws"
 	CCMProviderNutanix = "nutanix"
+	CCMProviderVSphere = "vsphere"
 )
 
 type AWSAddons struct {
@@ -87,6 +88,17 @@ type DockerAddons struct {
 
 	// +kubebuilder:validation:Optional
 	COSI *DockerCOSI `json:"cosi,omitempty"`
+}
+
+// VSphereAddons is the addon set for a vSphere cluster.
+// The CPI reuses clusterConfig.vsphere.credentials, and only Cilium is supported.
+// +kubebuilder:validation:XValidation:rule="!has(self.cni) || self.cni.provider == 'Cilium'",message="only the Cilium CNI provider is supported on vSphere"
+// +kubebuilder:validation:XValidation:rule="!has(self.ccm) || !has(self.ccm.credentials)",message="the vSphere CPI uses clusterConfig.vsphere.credentials; addons.ccm.credentials must not be set"
+type VSphereAddons struct {
+	GenericAddons `json:",inline"`
+
+	// +kubebuilder:validation:Optional
+	CNI *CNI `json:"cni,omitempty"`
 }
 
 type NutanixAddons struct {

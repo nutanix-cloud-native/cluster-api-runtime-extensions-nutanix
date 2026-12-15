@@ -124,6 +124,17 @@ export AWS_LOAD_BALANCER_CONTROLLER_CHART_VERSION := 3.5.0
 #   Release:       https://github.com/nutanix-cloud-native/cloud-provider-nutanix/releases/tag/v0.8.0-dev.2
 export NUTANIX_CCM_CHART_VERSION := 0.8.0-dev.2
 
+# vSphere CPI
+#   Chart name:    vsphere-cpi
+#   Chart repo:    https://kubernetes.github.io/cloud-provider-vsphere
+#   Chart version: 1.36.0
+#   App versions:  per Kubernetes minor, set in chart values (hooks.ccm.vsphere.k8sMinorVersionToCPIVersion).
+#                  The chart version is independent of the image tag.
+#   Repo:          https://github.com/kubernetes/cloud-provider-vsphere
+#   Release:       https://github.com/kubernetes/cloud-provider-vsphere/releases/tag/v1.36.0
+# Index check: the chart 1.36.0 is published in the repository index. Image tags are not the chart version.
+export VSPHERE_CPI_CHART_VERSION := 1.36.0
+
 # MetalLB
 #   Chart name:    metallb
 #   Chart repo:    https://metallb.github.io/metallb/index.yaml

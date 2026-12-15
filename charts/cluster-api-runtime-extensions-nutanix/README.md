@@ -55,6 +55,13 @@ A Helm chart for cluster-api-runtime-extensions-nutanix
 | hooks.ccm.aws.k8sMinorVersionToCCMVersion."1.37" | string | `"v1.37.0"` |  |
 | hooks.ccm.nutanix.helmAddonStrategy.defaultValueTemplateConfigMap.create | bool | `true` |  |
 | hooks.ccm.nutanix.helmAddonStrategy.defaultValueTemplateConfigMap.name | string | `"default-nutanix-ccm-helm-values-template"` |  |
+| hooks.ccm.vsphere.helmAddonStrategy.defaultValueTemplateConfigMap.create | bool | `true` |  |
+| hooks.ccm.vsphere.helmAddonStrategy.defaultValueTemplateConfigMap.name | string | `"default-vsphere-ccm-helm-values-template"` |  |
+| hooks.ccm.vsphere.k8sMinorVersionToCPIVersion."1.33" | string | `"v1.33.1"` |  |
+| hooks.ccm.vsphere.k8sMinorVersionToCPIVersion."1.34" | string | `"v1.34.0"` |  |
+| hooks.ccm.vsphere.k8sMinorVersionToCPIVersion."1.35" | string | `"v1.35.1"` |  |
+| hooks.ccm.vsphere.k8sMinorVersionToCPIVersion."1.36" | string | `"v1.36.0"` |  |
+| hooks.ccm.vsphere.k8sMinorVersionToCPIVersion."1.37" | string | `"v1.37.0"` |  |
 | hooks.clusterAutoscaler.crsStrategy.defaultInstallationConfigMap.name | string | `"cluster-autoscaler"` |  |
 | hooks.clusterAutoscaler.helmAddonStrategy.defaultValueTemplateConfigMap.create | bool | `true` |  |
 | hooks.clusterAutoscaler.helmAddonStrategy.defaultValueTemplateConfigMap.name | string | `"default-cluster-autoscaler-helm-values-template"` |  |

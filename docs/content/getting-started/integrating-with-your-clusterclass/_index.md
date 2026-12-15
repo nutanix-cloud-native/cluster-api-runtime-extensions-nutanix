@@ -43,6 +43,20 @@ The required values are shown below per provider.
     name: worker-config
 ```
 
+## vSphere
+
+```yaml
+  patches:
+  - external:
+      discoverVariablesExtension: vsphereclusterconfigvars-dv.cluster-api-runtime-extensions-nutanix
+      generatePatchesExtension: vsphereclusterv7configpatch-gp.cluster-api-runtime-extensions-nutanix
+    name: cluster-config
+  - external:
+      discoverVariablesExtension: vsphereworkerconfigvars-dv.cluster-api-runtime-extensions-nutanix
+      generatePatchesExtension: vsphereworkerv7configpatch-gp.cluster-api-runtime-extensions-nutanix
+    name: worker-config
+```
+
 ## Docker (for development and testing only)
 
 ```yaml

@@ -49,6 +49,10 @@ spec:
         {{- range $k, $v := .Values.hooks.ccm.aws.k8sMinorVersionToCCMVersion }}
         - --ccm.aws.aws-ccm-versions={{ $k }}={{ $v }}
         {{- end }}
+        - --ccm.vsphere.helm-addon.default-values-template-configmap-name={{ .Values.hooks.ccm.vsphere.helmAddonStrategy.defaultValueTemplateConfigMap.name }}
+        {{- range $k, $v := .Values.hooks.ccm.vsphere.k8sMinorVersionToCPIVersion }}
+        - --ccm.vsphere.cpi-versions={{ $k }}={{ $v }}
+        {{- end }}
         {{- range $key, $value := .Values.extraArgs }}
         - --{{ $key }}={{ $value }}
         {{- end }}

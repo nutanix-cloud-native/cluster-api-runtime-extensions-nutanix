@@ -68,6 +68,14 @@ for f in "${EXAMPLE_CLUSTERS_DIR}"/*.yaml; do
 done
 
 kustomize build --load-restrictor LoadRestrictionsNone \
+  ./hack/examples/overlays/clusterclasses/vsphere >"${EXAMPLE_CLUSTERCLASSES_DIR}"/vsphere-cluster-class.yaml
+(cd "${REPO_ROOT}" && CGO_ENABLED=0 go run ./hack/tools/clusterclass-v1beta2/main.go) <"${EXAMPLE_CLUSTERCLASSES_DIR}/vsphere-cluster-class.yaml" >"${EXAMPLE_CLUSTERCLASSES_DIR}/vsphere-cluster-class.yaml.tmp" && mv "${EXAMPLE_CLUSTERCLASSES_DIR}/vsphere-cluster-class.yaml.tmp" "${EXAMPLE_CLUSTERCLASSES_DIR}/vsphere-cluster-class.yaml"
+
+kustomize build --load-restrictor LoadRestrictionsNone \
+  ./hack/examples/overlays/clusters/vsphere/cilium/helm-addon \
+  >"${EXAMPLE_CLUSTERS_DIR}/vsphere-cluster-cilium-helm-addon.yaml"
+
+kustomize build --load-restrictor LoadRestrictionsNone \
   ./hack/examples/overlays/clusterclasses/eks >"${EXAMPLE_CLUSTERCLASSES_DIR}"/eks-cluster-class.yaml
 (cd "${REPO_ROOT}" && CGO_ENABLED=0 go run ./hack/tools/clusterclass-v1beta2/main.go) <"${EXAMPLE_CLUSTERCLASSES_DIR}/eks-cluster-class.yaml" >"${EXAMPLE_CLUSTERCLASSES_DIR}/eks-cluster-class.yaml.tmp" && mv "${EXAMPLE_CLUSTERCLASSES_DIR}/eks-cluster-class.yaml.tmp" "${EXAMPLE_CLUSTERCLASSES_DIR}/eks-cluster-class.yaml"
 sed -i'' 's/ name: eks-eks-/ name: eks-/' "${EXAMPLE_CLUSTERCLASSES_DIR}"/eks-cluster-class.yaml

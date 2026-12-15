@@ -30,6 +30,17 @@ type DockerControlPlaneSpec struct {
 	GenericNodeSpec `json:",inline"`
 }
 
+// VSphereControlPlaneSpec defines the desired state of the control plane for a vSphere cluster.
+type VSphereControlPlaneSpec struct {
+	// +kubebuilder:validation:Required
+	VSphere *VSphereControlPlaneNodeSpec `json:"vsphere"`
+
+	GenericControlPlaneSpec `json:",inline"`
+
+	KubeadmNodeSpec `json:",inline"`
+	GenericNodeSpec `json:",inline"`
+}
+
 // NutanixControlPlaneSpec defines the desired state of the control plane for a Nutanix cluster.
 type NutanixControlPlaneSpec struct {
 	// +kubebuilder:validation:Optional

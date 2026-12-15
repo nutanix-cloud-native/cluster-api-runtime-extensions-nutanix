@@ -79,6 +79,10 @@ data:
     ChartName: tigera-operator
     ChartVersion: v3.32.2
     RepositoryURL: '{{ if .Values.helmRepository.enabled }}oci://helm-repository.{{ .Release.Namespace }}.svc/charts{{ else }}https://docs.tigera.io/calico/charts{{ end }}'
+  vsphere-cpi: |
+    ChartName: vsphere-cpi
+    ChartVersion: 1.36.0
+    RepositoryURL: '{{ if .Values.helmRepository.enabled }}oci://helm-repository.{{ .Release.Namespace }}.svc/charts{{ else }}https://kubernetes.github.io/cloud-provider-vsphere{{ end }}'
 kind: ConfigMap
 metadata:
   name: '{{ .Values.helmAddonsConfigMap }}'

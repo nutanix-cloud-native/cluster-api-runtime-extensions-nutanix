@@ -91,5 +91,10 @@ repositories:
     charts:
       tigera-operator:
       - v3.32.2
+  vsphere-cpi:
+    repoURL: https://kubernetes.github.io/cloud-provider-vsphere
+    charts:
+      vsphere-cpi:
+      - 1.36.0
 chartURLs:
 - oci://ghcr.io/nutanix-cloud-native/chart/nutanix-cloud-provider:0.8.0-dev.2

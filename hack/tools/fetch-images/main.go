@@ -208,6 +208,37 @@ func getImagesForAddons(helmChartConfigMap, carenChartDirectory string) ([]strin
 			}
 			// skip to the next addon because we got what we needed
 			continue
+		case "vsphere-cpi":
+			values, err := getHelmValues(carenChartDirectory)
+			if err != nil {
+				return nil, err
+			}
+			cpiImages, found, err := unstructured.NestedStringMap(
+				values,
+				"hooks",
+				"ccm",
+				"vsphere",
+				"k8sMinorVersionToCPIVersion",
+			)
+			if !found {
+				return images, fmt.Errorf("failed to find k8sMinorVersionToCPIVersion from file %s",
+					filepath.Join(carenChartDirectory, "values.yaml"))
+			}
+			if err != nil {
+				return images, fmt.Errorf("failed to get map k8sMinorVersionToCPIVersion with error %w",
+					err)
+			}
+			for _, tag := range cpiImages {
+				info.stringValues = []string{
+					fmt.Sprintf("daemonset.tag=%s", tag),
+				}
+				chartImages, err := getImagesForChart(info)
+				if err != nil {
+					return nil, fmt.Errorf("failed to get images for %s with error %w", info.name, err)
+				}
+				images = append(images, chartImages...)
+			}
+			continue
 		case "tigera-operator":
 			extraImagesFile, err := os.CreateTemp("", "")
 			if err != nil {
