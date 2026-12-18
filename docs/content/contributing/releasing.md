@@ -3,6 +3,35 @@ title = "Releasing"
 icon = "fa-solid fa-gift"
 +++
 
+## Creating a release branch
+
+Release branches (`release/vX.Y.x` or `internal/release/vX.Y.x`) freeze the supported Kubernetes version range for that
+series. Before cutting a branch, the Kubernetes-to-CoreDNS version mapping on the source tip must be current so clusters
+on that release can resolve a default CoreDNS image for every Kubernetes minor known at cut time.
+
+The mapping on `main` is refreshed by the `Sync CoreDNS Version Mapping` workflow (daily schedule plus
+`workflow_dispatch`), which opens a PR when upstream Kubernetes tags change. It is not enforced on every pull request.
+
+Create release branches with the `Cut release branch` workflow (`workflow_dispatch`):
+
+1. Choose `channel` `public` (cuts `release/vX.Y.x` from `main`) or `internal` (cuts `internal/release/vX.Y.x` from
+   `internal/main`).
+1. Set `version` to the series as `MAJOR.MINOR` (for example `0.52`).
+1. Run the workflow. It fails if `make coredns.check` reports a stale mapping; merge the latest CoreDNS sync PR (or run
+   `make coredns.sync` and land it on the source branch), then retry.
+
+To verify locally before a manual cut:
+
+```shell
+make coredns.check
+```
+
+Do not re-run CoreDNS freshness checks as standing CI on an existing release branch. Drift against newer upstream
+Kubernetes minors after the cut is expected once the series range is frozen.
+
+As a follow-up ops control, a GitHub ruleset can restrict who may create `release/**` and `internal/release/**`
+branches so cuts go through this workflow (or release managers who have already run `make coredns.check`).
+
 ## Creating a release PR
 
 This project uses [release-please] to automate changelog updates per release. Due to security restrictions[^1] in the

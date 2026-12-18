@@ -1,0 +1,121 @@
+# Copyright 2026 Nutanix. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+name: Cut release branch
+
+# Creates a release branch from main (or internal/main) only when the
+# Kubernetes-to-CoreDNS version mapping on that tip is up to date.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release series as MAJOR.MINOR (e.g. 0.52)
+        required: true
+        type: string
+      channel:
+        description: >-
+          public cuts release/vX.Y.x from main; internal cuts
+          internal/release/vX.Y.x from internal/main
+        required: true
+        type: choice
+        options:
+          - public
+          - internal
+        default: public
+
+permissions:
+  contents: write
+
+jobs:
+  cut-release-branch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resolve source and target branches
+        id: branches
+        env:
+          VERSION: ${{ inputs.version }}
+          CHANNEL: ${{ inputs.channel }}
+        run: |
+          set -euo pipefail
+
+          if [[ ! "$VERSION" =~ ^([0-9]+)\.([0-9]+)$ ]]; then
+            echo "::error::version must be MAJOR.MINOR, got '${VERSION}'"
+            exit 1
+          fi
+
+          case "$CHANNEL" in
+            public)
+              echo "source=main" >>"$GITHUB_OUTPUT"
+              echo "target=release/v${VERSION}.x" >>"$GITHUB_OUTPUT"
+              ;;
+            internal)
+              echo "source=internal/main" >>"$GITHUB_OUTPUT"
+              echo "target=internal/release/v${VERSION}.x" >>"$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "::error::unknown channel '${CHANNEL}'"
+              exit 1
+              ;;
+          esac
+
+      - name: Checkout source branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.branches.outputs.source }}
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Check CoreDNS version mapping is up to date
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if ! make coredns.check; then
+            echo "::error::Kubernetes-to-CoreDNS mapping on ${{ steps.branches.outputs.source }} is out of date."
+            echo "::error::Merge the latest CoreDNS sync PR (or run 'make coredns.sync' and land it), then retry."
+            exit 1
+          fi
+
+      - name: Create release branch
+        env:
+          VERSION: ${{ inputs.version }}
+          SOURCE_BRANCH: ${{ steps.branches.outputs.source }}
+          TARGET_BRANCH: ${{ steps.branches.outputs.target }}
+        run: |
+          set -euo pipefail
+
+          if [[ ! "$VERSION" =~ ^([0-9]+)\.([0-9]+)$ ]]; then
+            echo "::error::version must be MAJOR.MINOR, got '${VERSION}'"
+            exit 1
+          fi
+          major=${BASH_REMATCH[1]}
+          minor=${BASH_REMATCH[2]}
+
+          if git ls-remote --exit-code --heads origin "$TARGET_BRANCH" >/dev/null; then
+            echo "${TARGET_BRANCH} already exists, nothing to do" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # Guard against cutting the wrong series. The newest release tag reachable
+          # from the source branch must be the requested series, the previous minor,
+          # or the next major .0.
+          latest=$(git tag --merged HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          if [[ -z "$latest" ]]; then
+            echo "::error::no release tag is reachable from ${SOURCE_BRANCH}"
+            exit 1
+          fi
+          [[ "$latest" =~ ^v([0-9]+)\.([0-9]+)\. ]]
+          latest_major=${BASH_REMATCH[1]}
+          latest_minor=${BASH_REMATCH[2]}
+          if ! { [[ $major -eq $latest_major && ( $minor -eq $latest_minor || $minor -eq $((latest_minor + 1)) ) ]] ||
+                 [[ $major -eq $((latest_major + 1)) && $minor -eq 0 ]]; }; then
+            echo "::error::requested series ${VERSION} but the newest release tag on ${SOURCE_BRANCH} is ${latest}"
+            exit 1
+          fi
+
+          git push origin "HEAD:refs/heads/${TARGET_BRANCH}"
+          echo "created ${TARGET_BRANCH} from ${SOURCE_BRANCH} at $(git rev-parse --short HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"

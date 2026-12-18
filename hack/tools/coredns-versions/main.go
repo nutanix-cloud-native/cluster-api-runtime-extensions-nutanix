@@ -25,12 +25,15 @@ import (
 var (
 	// Command-line flags.
 	outputFile           = flag.String("output", "api/versions/coredns.go", "Output file path")
+	checkOnly            = flag.Bool("check", false, "Check that the output file is up to date without writing")
 	minKubernetesVersion = flag.String(
 		"min-kubernetes-version",
 		"v1.22.0",
 		"Minimum Kubernetes version to include (semver format)",
 	)
 )
+
+var errMappingOutOfDate = errors.New("Kubernetes to CoreDNS version mapping is out of date")
 
 const (
 	kubeadmConstantsFilePathInRepo = "cmd/kubeadm/app/constants/constants.go"
@@ -131,6 +134,15 @@ func main() {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error fetching CoreDNS versions: %v\n", err)
 		os.Exit(1)
+	}
+
+	if *checkOnly {
+		if err := checkGeneratedFile(versionMap, *outputFile); err != nil {
+			fmt.Fprintf(os.Stderr, "Error checking Go file: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("%s is up to date\n", *outputFile)
+		return
 	}
 
 	if err := generateGoFile(versionMap, *outputFile); err != nil {
@@ -270,22 +282,31 @@ func fetchCoreDNSVersions(
 	return versionMap, nil
 }
 
-func generateGoFile(versionMap map[string]string, outputPath string) error {
+func generateGoSource(versionMap map[string]string) ([]byte, error) {
 	data := prepareTemplateData(versionMap)
 
 	tmpl, err := template.New("versionMapping").Parse(goTemplate)
 	if err != nil {
-		return fmt.Errorf("parsing template error: %w", err)
+		return nil, fmt.Errorf("parsing template error: %w", err)
 	}
 
 	var buf bytes.Buffer
 	if err := tmpl.Execute(&buf, data); err != nil {
-		return fmt.Errorf("executing template error: %w", err)
+		return nil, fmt.Errorf("executing template error: %w", err)
 	}
 
 	formattedSrc, err := format.Source(buf.Bytes())
 	if err != nil {
-		return fmt.Errorf("formatting source code error: %w", err)
+		return nil, fmt.Errorf("formatting source code error: %w", err)
+	}
+
+	return formattedSrc, nil
+}
+
+func generateGoFile(versionMap map[string]string, outputPath string) error {
+	formattedSrc, err := generateGoSource(versionMap)
+	if err != nil {
+		return err
 	}
 
 	if err := os.MkdirAll(path.Dir(outputPath), os.ModePerm); err != nil {
@@ -298,6 +319,24 @@ func generateGoFile(versionMap map[string]string, outputPath string) error {
 		0o644,
 	); err != nil { //nolint:gosec // The output file should be world readable.
 		return fmt.Errorf("writing file error: %w", err)
+	}
+
+	return nil
+}
+
+func checkGeneratedFile(versionMap map[string]string, outputPath string) error {
+	formattedSrc, err := generateGoSource(versionMap)
+	if err != nil {
+		return err
+	}
+
+	existing, err := os.ReadFile(outputPath)
+	if err != nil {
+		return err
+	}
+
+	if !bytes.Equal(existing, formattedSrc) {
+		return fmt.Errorf("%w: run 'make coredns.sync' and commit the result", errMappingOutOfDate)
 	}
 
 	return nil

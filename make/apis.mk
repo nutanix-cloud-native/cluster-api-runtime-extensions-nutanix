@@ -63,3 +63,8 @@ api.sync.%:
 coredns.sync: ## Syncs the Kubernetes version to CoreDNS version mapping used in the cluster upgrade
 coredns.sync: ; $(info $(M) syncing CoreDNS version mapping)
 	cd hack/tools/coredns-versions && go run . --output="$(REPO_ROOT)/api/versions/coredns.go"
+
+.PHONY: coredns.check
+coredns.check: ## Checks that the Kubernetes to CoreDNS version mapping is up to date
+coredns.check: ; $(info $(M) checking CoreDNS version mapping)
+	cd hack/tools/coredns-versions && go run . --output="$(REPO_ROOT)/api/versions/coredns.go" --check

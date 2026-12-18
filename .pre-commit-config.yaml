@@ -15,11 +15,6 @@ repos:
     language: system
     files: "(.*\\.go|go.mod|go.sum|go.mk)$"
     pass_filenames: false
-  - id: check-coredns-versions
-    name: check-coredns-versions
-    entry: make coredns.sync
-    language: system
-    files: "^api/versions/coredns.go$"
   - id: golangci-lint
     name: golangci-lint
     entry: make lint
