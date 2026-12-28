@@ -320,7 +320,11 @@ func newFilesNFSVersionGetter(
 				"\x00",
 			),
 			get: func(ctx context.Context) (nfsVersion, error) {
-				version, err := directClient.FilesNFSVersion(ctx)
+				// The Files SDK does not accept a context, so an unresponsive file server
+				// would otherwise hold the check for the SDK's own timeout.
+				version, err := callWithContext(ctx, func() (convergedv4.FilesNFSVersion, error) {
+					return directClient.FilesNFSVersion(ctx)
+				})
 				return mapNFSVersion(version), err
 			},
 		}, nil

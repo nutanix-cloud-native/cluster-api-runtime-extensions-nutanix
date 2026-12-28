@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/go-logr/logr"
 	"github.com/stretchr/testify/assert"
@@ -160,6 +161,43 @@ func TestNewFilesNFSVersionGetter(t *testing.T) {
 		assert.True(t, gotCredentials.Insecure)
 	})
 
+	t.Run("direct lookup returns when the context expires", func(t *testing.T) {
+		unblock := make(chan struct{})
+		defer close(unblock)
+		getter, err := newFilesNFSVersionGetter(
+			context.Background(),
+			remoteClient,
+			sc,
+			fileServerRef{identifier: "fs-1"},
+			&clientWrapper{},
+			newFilesLookupCache(),
+			func(*prismgoclient.Credentials) (directFilesNFSVersionClient, error) {
+				return blockingDirectFilesClient{unblock: unblock}, nil
+			},
+		)
+		require.NoError(t, err)
+
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		defer cancel()
+		done := make(chan struct{})
+		var (
+			version   nfsVersion
+			lookupErr error
+		)
+		go func() {
+			defer close(done)
+			version, lookupErr = getter.NFSVersion(ctx)
+		}()
+
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatal("NFSVersion did not return after the context expired")
+		}
+		require.ErrorIs(t, lookupErr, context.DeadlineExceeded)
+		assert.Equal(t, nfsVersionUnknown, version)
+	})
+
 	t.Run("falls back through validated Prism Central client", func(t *testing.T) {
 		pcCalls := 0
 		var identifier string
@@ -245,6 +283,16 @@ type fakeDirectFilesClient struct {
 
 func (f fakeDirectFilesClient) FilesNFSVersion(context.Context) (convergedv4.FilesNFSVersion, error) {
 	return f.version, f.err
+}
+
+// blockingDirectFilesClient ignores the context, like the Files SDK does.
+type blockingDirectFilesClient struct {
+	unblock <-chan struct{}
+}
+
+func (f blockingDirectFilesClient) FilesNFSVersion(context.Context) (convergedv4.FilesNFSVersion, error) {
+	<-f.unblock
+	return convergedv4.FilesNFSVersionV4, nil
 }
 
 func TestStorageClassPinsNFSv4(t *testing.T) {
