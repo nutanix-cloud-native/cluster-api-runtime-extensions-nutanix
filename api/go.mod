@@ -14,7 +14,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/ec2 v1.343.0
 	github.com/aws/aws-sdk-go-v2/service/eks v1.105.1
 	github.com/blang/semver/v4 v4.0.0
-	github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/common v0.7.0
+	github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/common v0.0.0-00010101000000-000000000000
 	github.com/nutanix-cloud-native/prism-go-client v0.8.3
 	github.com/onsi/gomega v1.44.0
 	github.com/pkg/errors v0.9.1
