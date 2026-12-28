@@ -30,6 +30,7 @@ const (
 	Kubernetes_V1_35 = "v1.35"
 	Kubernetes_V1_36 = "v1.36"
 	Kubernetes_V1_37 = "v1.37"
+	Kubernetes_V1_38 = "v1.38"
 )
 
 // CoreDNS versions.
@@ -45,6 +46,7 @@ const (
 	CoreDNS_V1_13_1 = "v1.13.1"
 	CoreDNS_V1_14_2 = "v1.14.2"
 	CoreDNS_V1_14_6 = "v1.14.6"
+	CoreDNS_V1_15_0 = "v1.15.0"
 )
 
 // kubernetesToCoreDNSVersion maps Kubernetes versions to CoreDNS versions.
@@ -66,6 +68,7 @@ var kubernetesToCoreDNSVersion = map[string]string{
 	Kubernetes_V1_35: CoreDNS_V1_13_1,
 	Kubernetes_V1_36: CoreDNS_V1_14_2,
 	Kubernetes_V1_37: CoreDNS_V1_14_6,
+	Kubernetes_V1_38: CoreDNS_V1_15_0,
 }
 
 // GetCoreDNSVersion returns the CoreDNS version for a given Kubernetes version.
