@@ -18,6 +18,8 @@ import (
 	clusterv1beta2 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	capiconstants "github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/common/pkg/capi/constants"
 )
 
 func TestManagementOrFutureManagementCluster(t *testing.T) {
@@ -255,4 +257,36 @@ func buildFakeClient(t *testing.T, objs ...client.Object) client.Client {
 	utilruntime.Must(clientgoscheme.AddToScheme(clientScheme))
 	utilruntime.Must(clusterv1beta2.AddToScheme(clientScheme))
 	return fake.NewClientBuilder().WithScheme(clientScheme).WithObjects(objs...).Build()
+}
+
+func TestGetProvider(t *testing.T) {
+	t.Parallel()
+
+	withLabel := func(value string) *clusterv1beta2.Cluster {
+		return &clusterv1beta2.Cluster{
+			ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{clusterv1beta2.ProviderNameLabel: value}},
+		}
+	}
+
+	tests := []struct {
+		name    string
+		cluster *clusterv1beta2.Cluster
+		want    capiconstants.Provider
+	}{
+		{name: "nil cluster", cluster: nil, want: capiconstants.ProviderUndefined},
+		{name: "no label", cluster: &clusterv1beta2.Cluster{}, want: capiconstants.ProviderUndefined},
+		{name: "empty label", cluster: withLabel(""), want: capiconstants.ProviderUndefined},
+		{name: "nutanix", cluster: withLabel("nutanix"), want: capiconstants.ProviderNutanix},
+		{name: "host-agent", cluster: withLabel("host-agent"), want: capiconstants.ProviderHostAgent},
+		{name: "aws", cluster: withLabel("aws"), want: capiconstants.ProviderAWS},
+		{name: "eks", cluster: withLabel("eks"), want: capiconstants.ProviderEKS},
+		{name: "docker", cluster: withLabel("docker"), want: capiconstants.ProviderDocker},
+		{name: "unrecognized", cluster: withLabel("vsphere"), want: capiconstants.ProviderUnknown},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, GetProvider(tt.cluster))
+		})
+	}
 }

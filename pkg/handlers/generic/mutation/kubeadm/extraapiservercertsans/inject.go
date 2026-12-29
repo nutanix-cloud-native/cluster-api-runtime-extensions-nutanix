@@ -20,6 +20,7 @@ import (
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/common/pkg/capi/clustertopology/patches"
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/common/pkg/capi/clustertopology/patches/selectors"
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/common/pkg/capi/clustertopology/variables"
+	capiconstants "github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/common/pkg/capi/constants"
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/common/pkg/capi/utils"
 )
 
@@ -114,9 +115,9 @@ func (h *extraAPIServerCertSANsPatchHandler) Mutate(
 
 func getDefaultAPIServerSANs(cluster *clusterv1.Cluster) []string {
 	switch utils.GetProvider(cluster) {
-	case "docker":
+	case capiconstants.ProviderDocker:
 		return v1alpha1.DefaultDockerCertSANs
-	case "nutanix":
+	case capiconstants.ProviderNutanix:
 		return v1alpha1.DefaultNutanixCertSANs
 	default:
 		return nil
