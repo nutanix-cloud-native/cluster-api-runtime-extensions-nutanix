@@ -182,6 +182,47 @@
                                     }
                                 }
                             }
+                        },
+                        "vsphere": {
+                            "type": "object",
+                            "properties": {
+                                "helmAddonStrategy": {
+                                    "type": "object",
+                                    "properties": {
+                                        "defaultValueTemplateConfigMap": {
+                                            "type": "object",
+                                            "properties": {
+                                                "create": {
+                                                    "type": "boolean"
+                                                },
+                                                "name": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
+                                "k8sMinorVersionToCPIVersion": {
+                                    "type": "object",
+                                    "properties": {
+                                        "1.33": {
+                                            "type": "string"
+                                        },
+                                        "1.34": {
+                                            "type": "string"
+                                        },
+                                        "1.35": {
+                                            "type": "string"
+                                        },
+                                        "1.36": {
+                                            "type": "string"
+                                        },
+                                        "1.37": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 },

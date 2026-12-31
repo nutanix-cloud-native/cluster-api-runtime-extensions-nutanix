@@ -1,0 +1,63 @@
+# Copyright 2026 Nutanix. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+apiVersion: cluster.x-k8s.io/v1beta2
+kind: Cluster
+metadata:
+  name: ${CLUSTER_NAME}
+spec:
+  clusterNetwork:
+    pods:
+      cidrBlocks:
+      - 192.168.0.0/16
+    services:
+      cidrBlocks:
+      - 10.96.0.0/12
+  topology:
+    classRef:
+      name: vsphere-quick-start
+    version: ${KUBERNETES_VERSION}
+    controlPlane:
+      replicas: ${CONTROL_PLANE_MACHINE_COUNT}
+    workers:
+      machineDeployments:
+      - class: default-worker
+        name: md-0
+        replicas: ${WORKER_MACHINE_COUNT}
+    variables:
+    - name: clusterConfig
+      value:
+        vsphere:
+          server: ${VSPHERE_SERVER}
+          thumbprint: ${VSPHERE_TLS_THUMBPRINT}
+          controlPlaneEndpoint:
+            host: ${CONTROL_PLANE_ENDPOINT_IP}
+            port: 6443
+            virtualIP:
+              provider: KubeVIP
+          credentials:
+            secretRef:
+              name: ${CLUSTER_NAME}-vsphere-credentials
+        controlPlane:
+          vsphere:
+            machineDetails:
+              template: ${VSPHERE_TEMPLATE}
+              datacenter: ${VSPHERE_DATACENTER}
+              networks:
+              - name: ${VSPHERE_NETWORK}
+              numCPUs: 2
+              memoryMiB: 8192
+              diskGiB: 80
+        addons:
+          ccm: {}
+    - name: workerConfig
+      value:
+        vsphere:
+          machineDetails:
+            template: ${VSPHERE_TEMPLATE}
+            datacenter: ${VSPHERE_DATACENTER}
+            networks:
+            - name: ${VSPHERE_NETWORK}
+            numCPUs: 2
+            memoryMiB: 8192
+            diskGiB: 80

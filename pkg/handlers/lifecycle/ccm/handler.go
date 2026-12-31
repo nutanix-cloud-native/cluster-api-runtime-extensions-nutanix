@@ -19,6 +19,7 @@ import (
 	commonhandlers "github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/common/pkg/capi/clustertopology/handlers"
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/common/pkg/capi/clustertopology/handlers/lifecycle"
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/common/pkg/capi/clustertopology/variables"
+	vspherehandlers "github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/pkg/handlers/vsphere"
 )
 
 const (
@@ -135,6 +136,34 @@ func (c *CCMHandler) apply(
 				err,
 			),
 		)
+		return
+	}
+
+	// vSphere is opt-in by ClusterClass. The shared ClusterConfigSpec decode above is unchanged
+	// and ignores a vSphere-specific property, so legacy topologies still decode.
+	infraRef := cluster.Spec.InfrastructureRef
+	if infraRef.APIGroup == "infrastructure.cluster.x-k8s.io" && infraRef.Kind == "VSphereCluster" {
+		uses, optInErr := vspherehandlers.UsesCARENVSphereVariables(ctx, c.client, cluster)
+		if optInErr != nil {
+			log.Error(optInErr, "failed to check vSphere ClusterClass opt-in")
+			resp.SetStatus(runtimehooksv1.ResponseStatusFailure)
+			resp.SetMessage(fmt.Sprintf("failed to check vSphere ClusterClass opt-in: %v", optInErr))
+			return
+		}
+		if !uses {
+			log.V(5).Info("ClusterClass does not reference vsphereclusterconfigvars-dv; skipping vSphere CPI")
+			return
+		}
+		handler := c.ProviderHandler[v1alpha1.CCMProviderVSphere]
+		if handler == nil {
+			log.Info("No CCM handler provided for VSphereCluster")
+			return
+		}
+		if applyErr := handler.Apply(ctx, cluster, &clusterConfigVar, log); applyErr != nil {
+			log.Error(applyErr, "failed to deploy CCM for cluster")
+			resp.SetStatus(runtimehooksv1.ResponseStatusFailure)
+			resp.SetMessage(fmt.Sprintf("failed to deploy CCM for cluster: %v", applyErr))
+		}
 		return
 	}
 

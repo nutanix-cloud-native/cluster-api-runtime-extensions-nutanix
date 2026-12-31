@@ -21,6 +21,8 @@ var (
 	nutanixNodeConfigCRDDefinition []byte
 	//go:embed crds/caren.nutanix.com_eksworkernodeconfigs.yaml
 	eksNodeConfigCRDDefinition []byte
+	//go:embed crds/caren.nutanix.com_vsphereworkernodeconfigs.yaml
+	vsphereNodeConfigCRDDefinition []byte
 
 	dockerNodeConfigVariableSchema = variables.MustSchemaFromCRDYAML(
 		dockerNodeConfigCRDDefinition,
@@ -29,7 +31,10 @@ var (
 	nutanixNodeConfigVariableSchema = variables.MustSchemaFromCRDYAML(
 		nutanixNodeConfigCRDDefinition,
 	)
-	eksNodeConfigVariableSchema = variables.MustSchemaFromCRDYAML(eksNodeConfigCRDDefinition)
+	eksNodeConfigVariableSchema     = variables.MustSchemaFromCRDYAML(eksNodeConfigCRDDefinition)
+	vsphereNodeConfigVariableSchema = variables.MustSchemaFromCRDYAML(
+		vsphereNodeConfigCRDDefinition,
+	)
 )
 
 // +kubebuilder:object:root=true
@@ -209,6 +214,30 @@ type NodeRegistrationOptions struct {
 	IgnorePreflightErrors []string `json:"ignorePreflightErrors,omitempty"`
 }
 
+// +kubebuilder:object:root=true
+
+// VSphereWorkerNodeConfig is the Schema for the vsphereworkernodeconfigs API.
+type VSphereWorkerNodeConfig struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+
+	// +kubebuilder:validation:Optional
+	Spec *VSphereWorkerNodeConfigSpec `json:"spec,omitempty"`
+}
+
+func (s VSphereWorkerNodeConfig) VariableSchema() clusterv1.VariableSchema { //nolint:gocritic,lll // Passed by value for no potential side-effect.
+	return vsphereNodeConfigVariableSchema
+}
+
+// VSphereWorkerNodeConfigSpec defines the desired state of a vSphere worker.
+type VSphereWorkerNodeConfigSpec struct {
+	// +kubebuilder:validation:Required
+	VSphere VSphereWorkerNodeSpec `json:"vsphere"`
+
+	KubeadmNodeSpec `json:",inline"`
+	GenericNodeSpec `json:",inline"`
+}
+
 //nolint:gochecknoinits // Idiomatic to use init functions to register APIs with scheme.
 func init() {
 	objectTypes = append(objectTypes,
@@ -216,5 +245,6 @@ func init() {
 		&DockerWorkerNodeConfig{},
 		&NutanixWorkerNodeConfig{},
 		&EKSWorkerNodeConfig{},
+		&VSphereWorkerNodeConfig{},
 	)
 }

@@ -17,6 +17,8 @@ const (
 	DockerVariableName = "docker"
 	// NutanixVariableName is the Nutanix config patch variable name.
 	NutanixVariableName = "nutanix"
+	// VSphereVariableName is the vSphere config patch variable name.
+	VSphereVariableName = "vsphere"
 	// AWSVariableName is the EKS config patch variable name.
 	EKSVariableName = "eks"
 

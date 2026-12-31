@@ -19,6 +19,7 @@ proxy, and essential addons such as CNI.
 | AWS | Self-managed clusters on AWS |
 | EKS | Managed control plane with worker configuration |
 | Docker | Local development and tests |
+| vSphere | Clusters on vSphere infrastructure |
 | Generic | Provider-independent Kubernetes settings |
 
 ## Documentation

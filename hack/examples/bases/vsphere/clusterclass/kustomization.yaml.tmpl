@@ -1,0 +1,162 @@
+# Copyright 2026 Nutanix. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+# The v1.17.0 release asset is templates/clusterclass-template.yaml at tag ${CAPV_VERSION}.
+# releases/download is not used: that host does not serve the asset to every builder.
+- https://raw.githubusercontent.com/kubernetes-sigs/cluster-api-provider-vsphere/${CAPV_VERSION}/templates/clusterclass-template.yaml
+
+sortOptions:
+  order: fifo
+
+labels:
+- includeSelectors: false
+  pairs:
+    cluster.x-k8s.io/provider: vsphere
+
+patches:
+- target:
+    kind: ClusterClass
+  patch: |-
+    - op: remove
+      path: /spec/patches
+    - op: remove
+      path: /spec/variables
+    - op: replace
+      path: /metadata/name
+      value: vsphere-quick-start
+    - op: replace
+      path: /spec/controlPlane/machineInfrastructure/templateRef/name
+      value: vsphere-quick-start-cp-mt
+    - op: replace
+      path: /spec/controlPlane/templateRef/name
+      value: vsphere-quick-start-kcpt
+    - op: replace
+      path: /spec/infrastructure/templateRef/name
+      value: vsphere-quick-start
+    - op: replace
+      path: /spec/workers/machineDeployments/0/class
+      value: default-worker
+    - op: replace
+      path: /spec/workers/machineDeployments/0/bootstrap/templateRef/name
+      value: vsphere-quick-start-kcfg-0
+    - op: replace
+      path: /spec/workers/machineDeployments/0/infrastructure/templateRef/name
+      value: vsphere-quick-start-md-mt
+
+- target:
+    kind: VSphereClusterTemplate
+  patch: |-
+    - op: replace
+      path: /metadata/name
+      value: vsphere-quick-start
+    - op: remove
+      path: /metadata/namespace
+    - op: add
+      path: /spec
+      value:
+        template:
+          spec:
+            server: PLACEHOLDER
+            controlPlaneEndpoint:
+              host: PLACEHOLDER
+              port: 6443
+            identityRef:
+              kind: Secret
+              name: PLACEHOLDER
+
+- target:
+    kind: VSphereMachineTemplate
+    name: .*-template
+  patch: |-
+    - op: replace
+      path: /metadata/name
+      value: vsphere-quick-start-cp-mt
+    - op: remove
+      path: /metadata/namespace
+    - op: replace
+      path: /spec/template/spec/cloneMode
+      value: fullClone
+    - op: replace
+      path: /spec/template/spec/template
+      value: PLACEHOLDER
+    - op: replace
+      path: /spec/template/spec/datacenter
+      value: PLACEHOLDER
+    - op: replace
+      path: /spec/template/spec/network/devices/0/networkName
+      value: PLACEHOLDER
+    - op: remove
+      path: /spec/template/spec/server
+    - op: remove
+      path: /spec/template/spec/folder
+    - op: remove
+      path: /spec/template/spec/datastore
+    - op: remove
+      path: /spec/template/spec/resourcePool
+    - op: remove
+      path: /spec/template/spec/storagePolicyName
+
+- target:
+    kind: VSphereMachineTemplate
+    name: .*-worker-machinetemplate
+  patch: |-
+    - op: replace
+      path: /metadata/name
+      value: vsphere-quick-start-md-mt
+    - op: remove
+      path: /metadata/namespace
+    - op: replace
+      path: /spec/template/spec/cloneMode
+      value: fullClone
+    - op: replace
+      path: /spec/template/spec/template
+      value: PLACEHOLDER
+    - op: replace
+      path: /spec/template/spec/datacenter
+      value: PLACEHOLDER
+    - op: replace
+      path: /spec/template/spec/network/devices/0/networkName
+      value: PLACEHOLDER
+    - op: remove
+      path: /spec/template/spec/server
+    - op: remove
+      path: /spec/template/spec/folder
+    - op: remove
+      path: /spec/template/spec/datastore
+    - op: remove
+      path: /spec/template/spec/resourcePool
+    - op: remove
+      path: /spec/template/spec/storagePolicyName
+
+- target:
+    kind: KubeadmControlPlaneTemplate
+  patch: |-
+    - op: replace
+      path: /metadata/name
+      value: vsphere-quick-start-kcpt
+    - op: remove
+      path: /metadata/namespace
+    - op: remove
+      path: /spec/template/spec/kubeadmConfigSpec/users
+    - op: add
+      path: /spec/template/spec/kubeadmConfigSpec/files
+      value:
+        - path: /etc/kubernetes/manifests/kube-vip.yaml
+          content: placeholder
+    - op: replace
+      path: /spec/template/spec/kubeadmConfigSpec/files/0/content
+      value: |
+${KUBE_VIP_CONTENT}
+
+- target:
+    kind: KubeadmConfigTemplate
+  patch: |-
+    - op: replace
+      path: /metadata/name
+      value: vsphere-quick-start-kcfg-0
+    - op: remove
+      path: /metadata/namespace

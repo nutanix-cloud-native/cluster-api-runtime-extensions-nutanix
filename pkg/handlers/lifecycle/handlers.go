@@ -14,6 +14,7 @@ import (
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/pkg/handlers/lifecycle/ccm"
 	awsccm "github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/pkg/handlers/lifecycle/ccm/aws"
 	nutanixccm "github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/pkg/handlers/lifecycle/ccm/nutanix"
+	vsphereccm "github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/pkg/handlers/lifecycle/ccm/vsphere"
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/pkg/handlers/lifecycle/clusterautoscaler"
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/pkg/handlers/lifecycle/cni/calico"
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/pkg/handlers/lifecycle/cni/cilium"
@@ -35,6 +36,7 @@ import (
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/pkg/handlers/lifecycle/servicelbgc"
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/pkg/handlers/lifecycle/serviceloadbalancer"
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/pkg/handlers/lifecycle/serviceloadbalancer/metallb"
+	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/pkg/handlers/lifecycle/vspherecredentials"
 	"github.com/nutanix-cloud-native/cluster-api-runtime-extensions-nutanix/pkg/handlers/options"
 )
 
@@ -50,6 +52,7 @@ type Handlers struct {
 	nutanixCSIConfig                *nutanixcsi.Config
 	awsccmConfig                    *awsccm.AWSCCMConfig
 	nutanixCCMConfig                *nutanixccm.Config
+	vsphereCCMConfig                *vsphereccm.Config
 	metalLBConfig                   *metallb.Config
 	localPathCSIConfig              *localpath.Config
 	snapshotControllerConfig        *snapshotcontroller.Config
@@ -77,6 +80,7 @@ func New(
 		awsLoadBalancerControllerConfig: awsloadbalancercontroller.NewControllerConfig(globalOptions),
 		nutanixCSIConfig:                nutanixcsi.NewConfig(globalOptions),
 		nutanixCCMConfig:                &nutanixccm.Config{GlobalOptions: globalOptions},
+		vsphereCCMConfig:                vsphereccm.NewConfig(globalOptions),
 		metalLBConfig:                   &metallb.Config{GlobalOptions: globalOptions},
 		localPathCSIConfig:              localpath.NewConfig(globalOptions),
 		snapshotControllerConfig:        snapshotcontroller.NewConfig(globalOptions),
@@ -116,6 +120,11 @@ func (h *Handlers) AllHandlers(mgr manager.Manager) []handlers.Named {
 			h.nutanixCCMConfig,
 			helmChartInfoGetter,
 		),
+		v1alpha1.CCMProviderVSphere: vsphereccm.New(
+			mgr.GetClient(),
+			h.vsphereCCMConfig,
+			helmChartInfoGetter,
+		),
 	}
 	registryHandlers := map[string]registry.RegistryProvider{
 		v1alpha1.RegistryProviderCNCFDistribution: cncfdistribution.New(
@@ -153,6 +162,9 @@ func (h *Handlers) AllHandlers(mgr manager.Manager) []handlers.Named {
 		// Because this webhook relies on CNI and CCM to already be installed on the remote cluster,
 		// we are placing this handler after the CNI and CCM handlers.
 		serviceloadbalancer.New(mgr.GetClient(), serviceLoadBalancerHandlers),
+		// Reads go through the API reader. The cached client can observe a Secret
+		// claim before it observes the claimant Cluster and treat that claim as stale.
+		vspherecredentials.New(mgr.GetClient(), mgr.GetAPIReader()),
 	}
 
 	var orderedHandlers []handlers.Named
@@ -252,6 +264,7 @@ func (h *Handlers) AddFlags(flagSet *pflag.FlagSet) {
 	h.snapshotControllerConfig.AddFlags("csi.snapshot-controller", flagSet)
 	h.awsccmConfig.AddFlags("ccm.aws", pflag.CommandLine)
 	h.nutanixCCMConfig.AddFlags("ccm.nutanix", flagSet)
+	h.vsphereCCMConfig.AddFlags("ccm.vsphere", flagSet)
 	h.metalLBConfig.AddFlags("metallb", flagSet)
 	h.cosiControllerConfig.AddFlags("cosi.controller", flagSet)
 	h.konnectorAgentConfig.AddFlags("konnector-agent", flagSet)

@@ -1,0 +1,9 @@
+# Copyright 2026 Nutanix. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# CAPV's KubeadmControlPlaneTemplate has no scheduler block. CIS and STIG append to
+# scheduler/extraArgs, so the array has to exist before those patches run.
+- op: add
+  path: /spec/template/spec/kubeadmConfigSpec/clusterConfiguration/scheduler
+  value:
+    extraArgs: []

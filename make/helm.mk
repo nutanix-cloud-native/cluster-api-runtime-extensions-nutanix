@@ -28,7 +28,8 @@ lint-chart:
 	  --api-versions=infrastructure.cluster.x-k8s.io/v1beta1/NutanixClusterTemplate \
 	  --api-versions=infrastructure.cluster.x-k8s.io/v1beta2/AWSClusterTemplate \
 	  --api-versions=infrastructure.cluster.x-k8s.io/v1beta2/AWSManagedClusterTemplate \
-	  --api-versions=infrastructure.cluster.x-k8s.io/v1beta1/DockerClusterTemplate | \
+	  --api-versions=infrastructure.cluster.x-k8s.io/v1beta1/DockerClusterTemplate \
+	  --api-versions=infrastructure.cluster.x-k8s.io/v1beta2/VSphereClusterTemplate | \
 	  yamllint --strict -c charts/lintconf.yaml -
 	# Files under `charts/cluster-api-runtime-extensions-nutanix/addons/` (e.g. `values-template.yaml`)
 	# are not rendered as Helm chart templates; instead, the chart embeds them verbatim into
